@@ -53,10 +53,34 @@ export interface IngestResult {
 
 const ISO_PREFIX_RE = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2}))\s*/;
 
+const MONTH_NAMES = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+// Shortcuts' default "Current Date" text, e.g. "1 Dec 2026 at 2:32 PM", "01-Dec-2026 at 2:32 pm",
+// "Dec 1, 2026 at 2:32 PM" or "1 December 2026 at 14:32".
+const LOCAL_PREFIX_RE =
+  /^(?:(\d{1,2})[\s-]([a-z]{3,9})\.?[\s-](\d{4})|([a-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{4}))(?:,?\s+(?:at\s+)?(\d{1,2})[:.](\d{2})(?:[:.]\d{2})?\s*([ap])?\.?\s*m?\.?)?(?=\s|$)\s*/i;
+
+/** Reads a leading Shortcuts-style local date (default format) as an ISO timestamp. */
+function localPrefix(chunk: string): { at: string; rest: string } | null {
+  const m = LOCAL_PREFIX_RE.exec(chunk);
+  if (!m) return null;
+  const day = Number(m[1] ?? m[5]);
+  const month = MONTH_NAMES.indexOf((m[2] ?? m[4]).slice(0, 3).toLowerCase());
+  const year = Number(m[3] ?? m[6]);
+  if (month < 0 || day < 1 || day > 31) return null;
+  let hh = m[7] != null ? Number(m[7]) : 12;
+  const mm = m[8] != null ? Number(m[8]) : 0;
+  const ap = m[9]?.toLowerCase();
+  if (ap === "p" && hh < 12) hh += 12;
+  if (ap === "a" && hh === 12) hh = 0;
+  if (hh > 23 || mm > 59) return null;
+  return { at: new Date(year, month, day, hh, mm).toISOString(), rest: chunk.slice(m[0].length) };
+}
+
 /**
  * Splits the text an iPhone Shortcut hands over. Entries are separated by lines
- * starting with "###", optionally followed by an ISO timestamp. Without any "###",
- * messages are separated by blank lines (handy for pasting).
+ * starting with "###", optionally followed by a timestamp: ISO 8601, or Shortcuts'
+ * default date text. The message can be on the same line or the next one.
+ * Without any "###", messages are separated by blank lines (handy for pasting).
  */
 export function splitInbox(text: string): IngestEntry[] {
   const clean = text.replace(/\r\n?/g, "\n");
@@ -65,9 +89,11 @@ export function splitInbox(text: string): IngestEntry[] {
     .split(/^\s*###[ \t]*/m)
     .map((chunk) => chunk.trim())
     .filter(Boolean)
-    .map((chunk) => {
+    .map((chunk): IngestEntry => {
       const m = ISO_PREFIX_RE.exec(chunk);
-      return m ? { text: chunk.slice(m[0].length).trim(), at: m[1] } : { text: chunk };
+      if (m) return { text: chunk.slice(m[0].length).trim(), at: m[1] };
+      const local = localPrefix(chunk);
+      return local ? { text: local.rest.trim(), at: local.at } : { text: chunk };
     })
     .filter((e) => e.text);
 }

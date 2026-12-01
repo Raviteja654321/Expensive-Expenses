@@ -207,3 +207,29 @@ describe("Base64 hand-off (#inbox64= / #add64=)", () => {
     expect(results[0].txn!.merchant).toBe("Rahul");
   });
 });
+
+describe("inbox entries written with Shortcuts' default date format", () => {
+  const card = "Spent Rs.384 On HDFC Bank Card 2942 At ZEPTO MARKETPLACE PRIV On 2026-11-28:16:03:57.Not You? To Block+Reissue Call 18002586161/SMS BLOCK CC 2942 to 7308080808";
+  it.each([
+    ["1 Dec 2026 at 2:32 PM", 2026, 11, 1, 14, 32],
+    ["01-Dec-2026 at 2:32 pm", 2026, 11, 1, 14, 32],
+    ["Dec 1, 2026 at 9:05 AM", 2026, 11, 1, 9, 5],
+    ["1 December 2026 at 14:32", 2026, 11, 1, 14, 32],
+    ["28 Nov 2026 at 12:10 a.m.", 2026, 10, 28, 0, 10],
+  ])("### %s <message on the same line>", (date, y, mo, d, h, mi) => {
+    const [e] = splitInbox(`### ${date} ${card}\n`);
+    expect(e.text).toBe(card);
+    expect(e.at).toBe(new Date(y, mo, d, h, mi).toISOString());
+  });
+  it("also works with the message on the next line, and keeps ISO timestamps working", () => {
+    const out = splitInbox(`### 1 Dec 2026 at 2:32 PM\n${card}\n### 2026-12-01T14:40:00+05:30 Sent Rs.50.00 To RAPIDO\n`);
+    expect(out.map((e) => e.text)).toEqual([card, "Sent Rs.50.00 To RAPIDO"]);
+    expect(out[1].at).toBe("2026-12-01T14:40:00+05:30");
+  });
+  it("imports the card spend with the right merchant and amount", () => {
+    const { results } = ingestMessages(fresh(), splitInbox(`### 1 Dec 2026 at 2:32 PM ${card}`), "shortcut", new Date(2026, 11, 1, 15, 0));
+    expect(results[0].status).toBe("queued");
+    expect(results[0].txn!.merchant).toBe("Zepto Marketplace Priv");
+    expect(results[0].txn!.amount).toBe(384);
+  });
+});
