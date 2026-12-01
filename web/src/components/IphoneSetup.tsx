@@ -79,8 +79,9 @@ export function IphoneSetup() {
               <strong>Shortcuts</strong> folder, with <strong>Make New Line</strong> on.
             </li>
             <li>
-              Tap <strong>Done</strong>. Make the same automation for <code>spent</code> and <code>Sent Rs</code> too (and any word your bank uses).
-              A message caught twice is only counted once.
+              Tap <strong>Done</strong>. Make the same automation for <code>Spent</code> (credit cards) and <code>Sent</code> (UPI), and for any other
+              word your bank uses. Use <strong>one plain word</strong>: a phrase with punctuation like <em>"Spent Rs."</em> may never match. Each needs
+              the same two actions, saving to the same <code>expenses-inbox.txt</code>. A message caught twice is only counted once.
             </li>
           </ol>
           <h3>Part 2 · The “Review Expenses” shortcut</h3>
@@ -101,9 +102,13 @@ export function IphoneSetup() {
             </li>
             <li><strong>Open URLs</strong> with that <em>Text</em>.</li>
             <li>
-              <strong>Delete</strong> (Delete Files): it fills in <em>Text</em> by itself, which is wrong. Tap the blue <em>Text</em> →{" "}
-              <strong>Clear Variable</strong>, tap the empty field → <strong>Select Variable</strong>, then tap the blue <strong>File</strong> on the
-              first action (<em>Get file from Shortcuts</em>). No path needed.
+              Empty the file so the same messages aren't sent next time. Add <strong>Text</strong> and type a single space, then add{" "}
+              <strong>Save File</strong>: turn off <em>Ask Where to Save</em>, set the path to <code>expenses-inbox.txt</code> and turn on{" "}
+              <em>Overwrite If File Exists</em>. This doesn't ask you anything.
+              <span className="small muted">
+                {" "}(Using <strong>Delete</strong> instead works too, but iOS asks for confirmation each time. For it, tap the blue <em>Text</em> →
+                Clear Variable → Select Variable → the <strong>File</strong> from the first action.)
+              </span>
             </li>
             <li>Tap the shortcut's name → <strong>Add to Home Screen</strong>. Use this icon to open the app from now on: it brings in new messages first.</li>
           </ol>
@@ -126,7 +131,7 @@ export function IphoneSetup() {
               <CopyLine value={`${site}#add64=`} />
             </li>
             <li>Add <strong>Open URLs</strong> with that <em>Text</em>. Tap <strong>Done</strong>.</li>
-            <li>Repeat for <code>spent</code> and <code>Sent Rs</code>.</li>
+            <li>Repeat for <code>Spent</code> and <code>Sent</code>: one plain word each.</li>
           </ol>
         </>
       )}
@@ -164,6 +169,27 @@ export function IphoneSetup() {
         </li>
         <li>Tap <strong>Done</strong>. When you close the app without paying, just close the form.</li>
       </ol>
+      <h3>Bank alert emails (HDFC UPI from 1 Jan 2027)</h3>
+      <p className="small muted">
+        From 1 Jan 2027 HDFC stops SMS for UPI payments up to ₹500 but keeps emailing them. The app reads those emails too, so collect them the
+        same way:
+      </p>
+      <ol className="steps">
+        <li>
+          Shortcuts → <strong>Automation</strong> → <kbd>+</kbd> → <strong>Email</strong>. Set <strong>Sender</strong> to the address HDFC's
+          alert emails come from (open one in the Mail app to see it). Choose <strong>Run Immediately</strong> → <strong>Next</strong> →{" "}
+          <strong>New Blank Automation</strong>.
+        </li>
+        <li>
+          Add the same two actions as Part 1: <strong>Text</strong> (<code>###</code>, Current Date in ISO 8601, new line, then{" "}
+          <strong>Shortcut Input</strong> → its <strong>Body</strong> or <strong>Content</strong>) and <strong>Append to Text File</strong>{" "}
+          <code>expenses-inbox.txt</code>.
+        </li>
+        <li>
+          The emails must arrive in Apple's <strong>Mail</strong> app. If you use the Gmail app, add the account under Settings → Apps → Mail →
+          Mail Accounts.
+        </li>
+      </ol>
       <details className="small">
         <summary>Why doesn't SBI text me every time?</summary>
         <ul className="muted">
@@ -193,6 +219,10 @@ export function IphoneSetup() {
         <summary>Not working?</summary>
         <ul className="muted">
           <li>The automation must be set to <strong>Run Immediately</strong>.</li>
+          <li>
+            A kind of message never arrives (e.g. credit-card spends)? Change that automation's trigger to one plain word such as{" "}
+            <code>Spent</code>, and check its two actions match the working one exactly, saving to the same file name.
+          </li>
           <li>The first run may ask to allow access to the file or to open Safari. Choose <strong>Always Allow</strong>.</li>
           <li>Check the <em>Text</em> action uses <em>Shortcut Input → Content</em>, not the whole message.</li>
           <li>
