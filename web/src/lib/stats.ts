@@ -119,7 +119,9 @@ export function friendBalances(all: Transaction[]): FriendBalance[] {
     const rest = t.amount - (t.my_share ?? 0);
     if (rest <= 0) continue;
     const people = names.length ? names : ["Friends"];
-    const share = round2(rest / people.length);
+    const exact = rest / people.length;
+    // Equal splits show everyone the same figure as your own share (no ₹58.33 vs ₹58.34 wobble).
+    const share = t.my_share != null && Math.abs(t.my_share - exact) < 0.01 ? t.my_share : round2(exact);
     for (const n of people) {
       const k = n.toLowerCase();
       const cur = map.get(k) ?? { name: n, owed: 0, items: [] };

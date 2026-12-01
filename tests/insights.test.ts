@@ -39,7 +39,7 @@ describe("friends: shares and reminder", () => {
     const text = reminderText(f, (n) => money(n, "INR"));
     const lines = text.split("\n").filter((l) => l.startsWith("• "));
     expect(lines).toHaveLength(12); // no limit
-    expect(lines[0]).toBe("• 1 Nov · Shop0: ₹33.34 (your share of ₹100)"); // oldest first; ₹66.67 split two ways
+    expect(lines[0]).toBe("• 1 Nov · Shop0: ₹33.33 (your share of ₹100)"); // oldest first; same as my own share
     expect(text).toContain(`you owe me ${money(f.owed, "INR")} for 12 shared expenses`);
     expect(text.trim().endsWith(`Total: ${money(f.owed, "INR")}`)).toBe(true);
     const sumOfLines = Math.round(f.items.reduce((s, i) => s + i.share, 0) * 100) / 100;
