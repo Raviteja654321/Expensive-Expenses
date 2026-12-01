@@ -1935,3 +1935,35 @@ details[open] > summary::after {
   width: 100%;
   padding: 4px 2px;
 }
+
+/* friends: every shared expense with this friend's part */
+.friend-items {
+  list-style: none;
+  margin: 12px 0 6px;
+  padding: 0;
+}
+.friend-items li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 0;
+  font-size: 14px;
+}
+.friend-items li + li {
+  border-top: 1px solid var(--border);
+}
+.friend-items .grow {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.fi-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fi-meta {
+  font-size: 12px;
+  color: var(--text-2);
+}

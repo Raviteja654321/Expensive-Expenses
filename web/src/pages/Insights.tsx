@@ -5,7 +5,7 @@ import { money, moneyShort, monthKey, monthLabel, round2 } from "../lib/format";
 import { buildInsights, type Insight } from "../lib/insights";
 import {
   byCategory, byMerchant, dailyTotals, expenses, friendBalances, inMonth, monthBounds, monthTotals, previousMonthKey, sum,
-  totalOwed, weekdayAverages, type CatTotal,
+  reminderText, weekdayAverages, type CatTotal, type FriendBalance,
 } from "../lib/stats";
 import { settleFriend } from "../lib/actions";
 import { categoryBuckets, inRange, parseYmd, presetRange, rangeDays, type DateRange } from "../lib/range";
@@ -388,15 +388,14 @@ function MerchantsView({ monthList, fmt }: { monthList: Transaction[]; fmt: (n: 
 }
 
 // ---------------- Friends ----------------
-function FriendsView({ fmt }: { fmt: (n: number) => string }) {
-  const { data, currency, apply, toast } = useStore();
-  const friends = friendBalances(data.transactions.filter((t) => t.currency === currency));
-  const total = totalOwed(data.transactions.filter((t) => t.currency === currency));
-  const settledCount = data.transactions.filter((t) => t.kind === "split" && t.settled).length;
+function FriendCard({ f, fmt }: { f: FriendBalance; fmt: (n: number) => string }) {
+  const { apply, toast } = useStore();
+  const [open, setOpen] = useState(false);
+  const shown = open ? f.items : f.items.slice(0, 5);
+  const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 
-  async function remind(name: string, owed: number, splits: Transaction[]) {
-    const lines = splits.slice(0, 8).map((t) => `• ${t.merchant} (${new Date(t.received_at).toLocaleDateString(undefined, { day: "numeric", month: "short" })})`);
-    const text = `Hey ${name}! Quick reminder: you owe me ${fmt(owed)} for:\n${lines.join("\n")}`;
+  async function remind() {
+    const text = reminderText(f, fmt);
     try {
       if (navigator.share) await navigator.share({ text });
       else {
@@ -404,9 +403,59 @@ function FriendsView({ fmt }: { fmt: (n: number) => string }) {
         toast("Reminder copied. Paste it in a chat.");
       }
     } catch {
-      /* dismissed */
+      /* share sheet dismissed */
     }
   }
+
+  return (
+    <div className="card friend">
+      <div className="spread">
+        <div className="row">
+          <span className="avatar-letter" aria-hidden>{f.name.charAt(0).toUpperCase()}</span>
+          <div>
+            <strong>{f.name}</strong>
+            <div className="small muted">{f.items.length} shared expense{f.items.length > 1 ? "s" : ""}</div>
+          </div>
+        </div>
+        <strong className="owed tnum">{fmt(f.owed)}</strong>
+      </div>
+      <ul className="friend-items">
+        {shown.map((i) => (
+          <li key={i.txn.id}>
+            <span className="grow">
+              <span className="fi-name">{i.txn.merchant}</span>
+              <span className="fi-meta">{day(i.txn.received_at)} · {fmt(i.txn.amount)} split {i.people} ways</span>
+            </span>
+            <strong className="tnum">{fmt(i.share)}</strong>
+          </li>
+        ))}
+      </ul>
+      {f.items.length > 5 && (
+        <button className="linkbtn small" onClick={() => setOpen(!open)}>
+          {open ? "Show less" : `Show all ${f.items.length}`}
+        </button>
+      )}
+      <div className="row" style={{ marginTop: 10 }}>
+        <button className="btn sm" onClick={() => void remind()}>📤 Send reminder</button>
+        <button
+          className="btn sm primary"
+          onClick={() => {
+            apply((d) => settleFriend(d, f.name));
+            toast(`Settled up with ${f.name}`);
+          }}
+        >
+          ✓ Mark settled
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function FriendsView({ fmt }: { fmt: (n: number) => string }) {
+  const { data, currency } = useStore();
+  const friends = friendBalances(data.transactions.filter((t) => t.currency === currency));
+  const total = round2(friends.reduce((s, f) => s + f.owed, 0));
+  const settledCount = data.transactions.filter((t) => t.kind === "split" && t.settled).length;
 
   return (
     <>
@@ -416,36 +465,7 @@ function FriendsView({ fmt }: { fmt: (n: number) => string }) {
         <small>{friends.length ? `${friends.length} friend${friends.length > 1 ? "s" : ""}` : "All settled up 🎉"}{settledCount ? ` · ${settledCount} split${settledCount > 1 ? "s" : ""} settled` : ""}</small>
       </div>
       {friends.map((f) => (
-        <div className="card friend" key={f.name}>
-          <div className="spread">
-            <div className="row">
-              <span className="avatar-letter" aria-hidden>{f.name.charAt(0).toUpperCase()}</span>
-              <div>
-                <strong>{f.name}</strong>
-                <div className="small muted">{f.splits.length} split{f.splits.length > 1 ? "s" : ""}</div>
-              </div>
-            </div>
-            <strong className="owed tnum">{fmt(f.owed)}</strong>
-          </div>
-          <ul className="small muted friend-splits">
-            {f.splits.slice(0, 4).map((t) => (
-              <li key={t.id}>{t.merchant} · {fmt(t.amount)} · {new Date(t.received_at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</li>
-            ))}
-            {f.splits.length > 4 && <li>…and {f.splits.length - 4} more</li>}
-          </ul>
-          <div className="row">
-            <button className="btn sm" onClick={() => void remind(f.name, f.owed, f.splits)}>📤 Send reminder</button>
-            <button
-              className="btn sm primary"
-              onClick={() => {
-                apply((d) => settleFriend(d, f.name));
-                toast(`Settled up with ${f.name}`);
-              }}
-            >
-              ✓ Mark settled
-            </button>
-          </div>
-        </div>
+        <FriendCard key={f.name} f={f} fmt={fmt} />
       ))}
       {!friends.length && (
         <p className="center small muted">When you split an expense in a pop-up and add friends' names, what they owe you shows up here.</p>

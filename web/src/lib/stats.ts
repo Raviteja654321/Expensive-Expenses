@@ -95,13 +95,22 @@ export function weekdayAverages(list: Transaction[], now: Date, days = 84): numb
   return totals.map((v, i) => (counts[i] ? round2(v / counts[i]) : 0));
 }
 
+export interface FriendItem {
+  txn: Transaction;
+  /** This friend's part of the expense. */
+  share: number;
+  /** How many people (you included) shared it. */
+  people: number;
+}
+
 export interface FriendBalance {
   name: string;
   owed: number;
-  splits: Transaction[];
+  /** Newest first. */
+  items: FriendItem[];
 }
 
-/** Unsettled amounts friends owe you, the non-you part of each split divided equally among the names. */
+/** Unsettled amounts friends owe you: the non-you part of each split, divided equally among the names. */
 export function friendBalances(all: Transaction[]): FriendBalance[] {
   const map = new Map<string, FriendBalance>();
   for (const t of all) {
@@ -110,16 +119,36 @@ export function friendBalances(all: Transaction[]): FriendBalance[] {
     const rest = t.amount - (t.my_share ?? 0);
     if (rest <= 0) continue;
     const people = names.length ? names : ["Friends"];
-    const each = rest / people.length;
+    const share = round2(rest / people.length);
     for (const n of people) {
       const k = n.toLowerCase();
-      const cur = map.get(k) ?? { name: n, owed: 0, splits: [] };
-      cur.owed = round2(cur.owed + each);
-      cur.splits.push(t);
+      const cur = map.get(k) ?? { name: n, owed: 0, items: [] };
+      cur.items.push({ txn: t, share, people: people.length + 1 });
       map.set(k, cur);
     }
   }
+  for (const f of map.values()) {
+    f.items.sort((a, b) => b.txn.received_at.localeCompare(a.txn.received_at));
+    // The total is the sum of the shares shown line by line, so the message always adds up.
+    f.owed = round2(f.items.reduce((s, i) => s + i.share, 0));
+  }
   return [...map.values()].sort((a, b) => b.owed - a.owed);
+}
+
+/** The text sent with "Send reminder": every unsettled expense, with this friend's share and the date. */
+export function reminderText(f: FriendBalance, fmt: (n: number) => string): string {
+  const day = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+  const lines = [...f.items]
+    .sort((a, b) => a.txn.received_at.localeCompare(b.txn.received_at))
+    .map((i) => `• ${day(i.txn.received_at)} · ${i.txn.merchant}: ${fmt(i.share)} (your share of ${fmt(i.txn.amount)})`);
+  const n = f.items.length;
+  return [
+    `Hey ${f.name}! Quick reminder: you owe me ${fmt(f.owed)} for ${n} shared expense${n === 1 ? "" : "s"}:`,
+    "",
+    ...lines,
+    "",
+    `Total: ${fmt(f.owed)}`,
+  ].join("\n");
 }
 
 /** Total friends owe you across unsettled splits (rounded once, not per friend). */
