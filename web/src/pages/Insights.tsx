@@ -91,7 +91,13 @@ function Breakdown({ list, fmt }: { list: Transaction[]; fmt: (n: number) => str
   const earliest = useMemo(() => list.reduce<string | null>((m, t) => (!m || t.received_at < m ? t.received_at : m), null), [list]);
   const [range, setRange] = useState<DateRange>(() => presetRange("this-month", new Date()));
   const [active, setActive] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [openBar, setOpenBar] = useState<string | null>(null);
   const items = useMemo(() => inRange(list, range), [list, range]);
+  const itemsFor = (id: string) =>
+    items
+      .filter((t) => (id === "none" ? !t.category_id || !categories.some((c) => c.id === t.category_id) : t.category_id === id))
+      .sort((a, b) => b.received_at.localeCompare(a.received_at));
   const total = sum(items);
   const cats = byCategory(items, categories);
   const days = rangeDays(range);
@@ -101,7 +107,7 @@ function Breakdown({ list, fmt }: { list: Transaction[]; fmt: (n: number) => str
 
   return (
     <>
-      <DateRangePicker value={range} earliest={earliest} onChange={(r) => { setRange(r); setActive(null); }} />
+      <DateRangePicker value={range} earliest={earliest} onChange={(r) => { setRange(r); setActive(null); setOpen(null); setOpenBar(null); }} />
       <p className="range-label small muted">{rangeText(range)} · {items.length} expense{items.length === 1 ? "" : "s"}</p>
 
       {items.length === 0 ? (
@@ -128,20 +134,32 @@ function Breakdown({ list, fmt }: { list: Transaction[]; fmt: (n: number) => str
                 onActive={setActive}
               />
             </div>
+            <p className="small muted" style={{ margin: "0 0 4px" }}>Tap a category to see its expenses.</p>
             <ul className="legend-list">
               {cats.map((c) => (
-                <li key={c.id}>
+                <li key={c.id} className="drop-li">
                   <button
-                    className={`legend-row${active === c.id ? " on" : ""}`}
+                    className={`legend-row drop${active === c.id ? " on" : ""}${open === c.id ? " open" : ""}`}
+                    aria-expanded={open === c.id}
                     onPointerEnter={(e) => e.pointerType === "mouse" && setActive(c.id)}
-                    onPointerLeave={(e) => e.pointerType === "mouse" && setActive(null)}
-                    onClick={() => setActive(active === c.id ? null : c.id)}
+                    onPointerLeave={(e) => e.pointerType === "mouse" && open !== c.id && setActive(null)}
+                    onClick={() => {
+                      const next = open === c.id ? null : c.id;
+                      setOpen(next);
+                      setActive(next);
+                    }}
                   >
                     <span className="swatch" style={{ background: color(c) }} aria-hidden />
                     <span className="grow">{label(c)}</span>
                     <span className="tnum strong">{fmt(c.total)}</span>
                     <span className="tnum muted pct">{total ? `${Math.round((c.total / total) * 1000) / 10}%` : ""}</span>
+                    <span className="chev" aria-hidden>›</span>
                   </button>
+                  {open === c.id && (
+                    <div className="drop-body">
+                      <TxnList compact items={itemsFor(c.id)} />
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
@@ -156,7 +174,19 @@ function Breakdown({ list, fmt }: { list: Transaction[]; fmt: (n: number) => str
                 value: c.total,
                 color: color(c),
                 valueText: fmt(c.total),
-                sub: `${c.count} expense${c.count === 1 ? "" : "s"} · avg ${fmt(Math.round(c.total / c.count))}`,
+                sub: (
+                  <>
+                    <span>{c.count} expense{c.count === 1 ? "" : "s"} · avg {fmt(Math.round(c.total / c.count))}</span>
+                    <span className="drop-hint">{openBar === c.id ? "Hide" : "Show"} expenses {openBar === c.id ? "▴" : "▾"}</span>
+                  </>
+                ),
+                onClick: () => setOpenBar(openBar === c.id ? null : c.id),
+                open: openBar === c.id,
+                expanded: (
+                  <div className="drop-body">
+                    <TxnList compact items={itemsFor(c.id)} />
+                  </div>
+                ),
               }))}
             />
           </div>

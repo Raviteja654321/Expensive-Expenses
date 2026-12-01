@@ -1967,3 +1967,74 @@ details[open] > summary::after {
   font-size: 12px;
   color: var(--text-2);
 }
+
+/* dropdowns: category rows that open into their expenses */
+.legend-row.drop .chev {
+  color: var(--text-3);
+  transition: transform 0.15s;
+  width: 12px;
+  text-align: center;
+}
+.legend-row.drop.open .chev {
+  transform: rotate(90deg);
+}
+.drop-body {
+  margin: 4px 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+  animation: fade 0.15s ease;
+}
+.drop-hint {
+  margin-left: auto;
+  color: var(--accent);
+  font-weight: 600;
+}
+.mini-txns {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 420px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.mini-txns li + li {
+  border-top: 1px solid var(--border);
+}
+.mini-txns button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  background: var(--surface);
+  border: 0;
+  padding: 9px 12px;
+  text-align: left;
+  color: var(--text);
+  font-size: 14px;
+}
+.mini-txns button:active {
+  background: var(--surface-2);
+}
+.mt-date {
+  width: 46px;
+  flex: none;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.mt-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 550;
+}
+.mt-amt {
+  font-weight: 650;
+  white-space: nowrap;
+}
+.legend-list li.drop-li {
+  display: block;
+  padding: 0;
+}

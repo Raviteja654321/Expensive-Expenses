@@ -6,7 +6,11 @@ import { Modal } from "./Modal";
 import { ReviewForm } from "./ReviewForm";
 
 /** Expenses grouped by day; tap one to edit it. */
-export function TxnList({ items, empty }: { items: Transaction[]; empty?: React.ReactNode }) {
+/**
+ * Expenses grouped by day; tap one to edit it.
+ * `compact`: one short list (date on each row), used inside dropdowns.
+ */
+export function TxnList({ items, empty, compact = false }: { items: Transaction[]; empty?: React.ReactNode; compact?: boolean }) {
   const { categories, toast } = useStore();
   const [editing, setEditing] = useState<Transaction | null>(null);
   const catById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
@@ -23,6 +27,50 @@ export function TxnList({ items, empty }: { items: Transaction[]; empty?: React.
   }, [items]);
 
   if (!items.length) return <>{empty ?? null}</>;
+
+  const editor = editing && (
+    <Modal title="Edit expense" onClose={() => setEditing(null)}>
+      <ReviewForm
+        key={editing.id}
+        txn={editing}
+        mode="edit"
+        onSaved={() => {
+          setEditing(null);
+          toast("Saved");
+        }}
+        onReopened={() => {
+          setEditing(null);
+          toast("Moved back to review");
+        }}
+        onDeleted={() => {
+          setEditing(null);
+          toast("Deleted");
+        }}
+      />
+    </Modal>
+  );
+
+  if (compact) {
+    return (
+      <>
+        <ul className="mini-txns">
+          {items.map((t) => (
+            <li key={t.id}>
+              <button onClick={() => setEditing(t)}>
+                <span className="mt-date">{new Date(t.received_at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</span>
+                <span className="mt-name">
+                  {t.merchant}
+                  {t.kind === "split" && <span className={`pill${t.settled ? " settled" : ""}`}>{t.settled ? "Settled" : "Split"}</span>}
+                </span>
+                <span className="mt-amt tnum">{money(t.my_share ?? t.amount, t.currency)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        {editor}
+      </>
+    );
+  }
 
   return (
     <>
@@ -54,27 +102,7 @@ export function TxnList({ items, empty }: { items: Transaction[]; empty?: React.
           </div>
         </section>
       ))}
-      {editing && (
-        <Modal title="Edit expense" onClose={() => setEditing(null)}>
-          <ReviewForm
-            key={editing.id}
-            txn={editing}
-            mode="edit"
-            onSaved={() => {
-              setEditing(null);
-              toast("Saved");
-            }}
-            onReopened={() => {
-              setEditing(null);
-              toast("Moved back to review");
-            }}
-            onDeleted={() => {
-              setEditing(null);
-              toast("Deleted");
-            }}
-          />
-        </Modal>
-      )}
+      {editor}
     </>
   );
 }

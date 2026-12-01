@@ -10,6 +10,9 @@ export interface HBar {
   swatch?: string;
   /** Bar colour (CSS value); defaults to the single data hue. */
   color?: string;
+  /** Shown under the row when it's open (a dropdown). */
+  expanded?: ReactNode;
+  open?: boolean;
   onClick?: () => void;
 }
 
@@ -37,12 +40,13 @@ export function HBars({ rows, max }: { rows: HBar[]; max?: number }) {
         return (
           <li key={r.key}>
             {r.onClick ? (
-              <button className="hbar-btn" onClick={r.onClick}>
+              <button className={`hbar-btn${r.expanded !== undefined ? " has-drop" : ""}${r.open ? " open" : ""}`} onClick={r.onClick} aria-expanded={r.expanded !== undefined ? !!r.open : undefined}>
                 {inner}
               </button>
             ) : (
               inner
             )}
+            {r.open && r.expanded}
           </li>
         );
       })}
