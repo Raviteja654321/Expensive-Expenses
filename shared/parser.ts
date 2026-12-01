@@ -20,6 +20,9 @@ const OTP_RE = /\b(otp|one[\s-]?time[\s-]?pass(?:word|code)?|verification code|s
 const REMINDER_RE =
   /\b(will be (?:debited|charged|deducted|auto[\s-]?debited)|is due|due (?:on|by|date)|requested (?:money|rs|inr|₹)|has requested|payment request|collect request|mandate (?:created|registered))\b/i;
 
+// Service announcements ("will stop UPI SMS alerts up to Rs.500", "limit will change to ...").
+const NOTICE_RE = /\b(will (?:stop|start|discontinue|change|be (?:changed|revised|updated))|alerts? (?:up ?to|below|above|for amounts?)|update (?:your )?email|terms and conditions)\b/i;
+
 // Currency token, not glued to a preceding letter (so "hrs"/"Mrs" never count).
 const CUR = String.raw`(?<![a-z0-9])(₹|rs\.?|inr|usd|us\$|\$|eur|€|£|gbp|aed|sgd|cad|aud)`;
 // 1,23,456.00 | 1,234.56 | 1234 | 12.5
@@ -63,6 +66,7 @@ export function extractAmount(text: string): { amount: number; currency: string 
 // Ordered from most specific to most generic. Group 1 is the merchant.
 const MERCHANT_PATTERNS: RegExp[] = [
   /UPI\/P2[MA]\/\d+\/([^\n\/]+?)(?:\/|\n|$)/gi, // Axis: UPI/P2M/4321/PVR INOX LTD
+  /\bto\s+vpa\s+\S+@\S+\s+(?!on\b)(.+?)\s+on\s/gi, // HDFC UPI email: "to VPA x@ybl SHOP NAME on 28-11-26"
   /\binfo\s*[:\-]\s*(?:upi[\/\-])?(?:p2[ma][\/\-]\d+[\/\-])?([^\n]+?)(?:\.\s|\.$|\s+avl\b|\s+avbl\b|\s*\n|$)/gi,
   /\btransaction with\s+(.+?)\s+on\s/gi, // Chase
   /\bon\s+\d{1,2}[-\/ ]?[a-z]{3}[-\/ ]?\d{2,4}\s+(?:on|at)\s+(.+?)(?:\.\s|\.$|\s+avl\b|\n|$)/gi, // ICICI card
@@ -147,6 +151,9 @@ export function parseSms(input: string): ParsedSms {
   if (!text) return { ...base, isTransaction: false, reason: "empty message" };
   if (OTP_RE.test(text) && !STRONG_DEBIT_RE.test(text)) {
     return { ...base, isTransaction: false, reason: "looks like an OTP" };
+  }
+  if (NOTICE_RE.test(text) && direction !== "debit") {
+    return { ...base, isTransaction: false, reason: "looks like a notice from the bank, not a payment" };
   }
   if (REMINDER_RE.test(text)) {
     return { ...base, isTransaction: false, reason: "looks like a reminder or request, not a payment" };

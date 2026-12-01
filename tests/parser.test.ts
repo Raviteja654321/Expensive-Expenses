@@ -24,6 +24,21 @@ const cases: { name: string; sms: string; amount: number; currency: string | nul
     amount: 1200, currency: "INR", merchant: "PVR Inox Ltd",
   },
   {
+    name: "HDFC credit card (Nov 2026 format)",
+    sms: "Spent Rs.384 On HDFC Bank Card 2942 At ZEPTO MARKETPLACE PRIV On 2026-11-28:16:03:57.Not You? To Block+Reissue Call 18002586161/SMS BLOCK CC 2942 to 7308080808",
+    amount: 384, currency: "INR", merchant: "Zepto Marketplace Priv",
+  },
+  {
+    name: "HDFC UPI alert email (merchant name after the VPA)",
+    sms: "Dear Customer, Rs.20.00 has been debited from account **1234 to VPA paytmqr281005050101xyz@paytm CHAI POINT on 28-11-26. Your UPI transaction reference number is 432112345678. If you did not authorize this transaction, please report it immediately by calling 18002586161.",
+    amount: 20, currency: "INR", merchant: "Chai Point",
+  },
+  {
+    name: "HDFC UPI alert email (no name after the VPA)",
+    sms: "Dear Customer, Rs.150.00 has been debited from account **1234 to VPA rahul.k@okaxis on 28-11-26. Your UPI transaction reference number is 432112345679.",
+    amount: 150, currency: "INR", merchant: "Rahul K",
+  },
+  {
     name: "ICICI UPI",
     sms: "ICICI Bank Acct XX123 debited for Rs 120.00 on 24-Nov-26; UBER INDIA credited. UPI:432112345678. Call 18002662 for dispute. SMS BLOCK 123 to 9215676766",
     amount: 120, currency: "INR", merchant: "Uber India",
@@ -94,6 +109,13 @@ describe("parseSms — spends", () => {
 });
 
 describe("parseSms — things that are not spends", () => {
+  it("ignores the HDFC card OTP that comes before the spend SMS", () => {
+    const p = parseSms("OTP is 305276 for txn of INR 384.00 at ZEPTO MARKE on HDFC Bank card ending 2942. Valid till  04:06. Do not share OTP for security reasons");
+    expect(p.isTransaction).toBe(false);
+  });
+  it("ignores HDFC's notice about stopping small UPI SMS", () => {
+    expect(parseSms("Update! From 1 Jan 2027, HDFC Bank will stop UPI SMS alerts up to Rs.500. All UPI email alerts continue. Update email: https://1.hdfc.bank.in/HDFCBK/a/aQcuG").isTransaction).toBe(false);
+  });
   it("ignores OTPs", () => {
     const p = parseSms("123456 is your OTP for txn of Rs 500.00 at AMAZON. Valid for 10 mins. Do not share.");
     expect(p.isTransaction).toBe(false);
