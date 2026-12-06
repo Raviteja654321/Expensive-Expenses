@@ -130,7 +130,8 @@ export function ReviewForm({ txn, mode, suggested, onSaved, onIgnored, onSkip, o
       my_share: kind === "split" ? myShare : null,
       split_with: kind === "split" ? splitWith.join(", ") : null,
       note: note.trim() || null,
-      card,
+      // Only an actual change of card counts as your choice (so automatic tagging can still fill it in).
+      ...(card !== (txn.card ?? null) ? { card } : {}),
       ...(whenStr !== toLocalInput(txn.received_at) && whenStr ? { received_at: new Date(whenStr).toISOString() } : {}),
     };
     setBusy(true);

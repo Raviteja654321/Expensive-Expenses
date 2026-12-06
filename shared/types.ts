@@ -45,6 +45,8 @@ export interface Transaction {
   settled_by?: string[];
   /** Card this was paid with, e.g. "HDFC 2942" (detected from the SMS, or chosen by you). */
   card?: string | null;
+  /** True once you've set the card yourself; automatic tagging then leaves it alone. */
+  card_set_by_user?: boolean;
   /** Set when this looks like the same payment as another transaction (e.g. a quick add and its later bank SMS). */
   dup_of?: string | null;
 }

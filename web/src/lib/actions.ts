@@ -92,7 +92,7 @@ export const deleteCardPayment = (data: AppData, id: string): AppData => ({ ...d
 export function setCard(data: AppData, ids: string[], card: string | null): AppData {
   if (card && !(data.cards ?? []).some((c) => c.key === card)) throw new ValidationError("Unknown card.");
   const set = new Set(ids);
-  return { ...data, transactions: data.transactions.map((t) => (set.has(t.id) ? { ...t, card } : t)) };
+  return { ...data, transactions: data.transactions.map((t) => (set.has(t.id) ? { ...t, card, card_set_by_user: true } : t)) };
 }
 
 const ISO_PREFIX_RE = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2}))\s*/;
@@ -463,7 +463,7 @@ export function reviewTxn(data: AppData, id: string, input: ReviewInput, now = n
       split_with: splitWith,
       note: input.note === undefined ? t.note : input.note?.trim().slice(0, 300) || null,
       reviewed_at: now.toISOString(),
-      card: input.card === undefined ? (t.card ?? null) : input.card,
+      ...(input.card !== undefined && input.card !== (t.card ?? null) ? { card: input.card, card_set_by_user: true } : {}),
       settled_by,
       settled: names.length > 0 && names.every((n) => settled_by.includes(n)),
     };
@@ -517,17 +517,18 @@ export function toggleFriendSettled(data: AppData, id: string, name: string): Ap
 }
 
 /**
- * Tags bank-SMS expenses that were added before card tracking existed (card === undefined)
- * with the card named in their SMS, registering the card. Imported rows, quick adds and
- * expenses you've explicitly set to "not a card spend" (card === null) are left alone.
+ * Tags bank-SMS expenses that have no card yet (e.g. added before card tracking existed, or
+ * reviewed in a version that saved "no card" by default) with the card named in their SMS,
+ * registering the card. Imported rows, quick adds and anything where you set the card
+ * yourself are left alone.
  */
 export function backfillCards(data: AppData): { data: AppData; tagged: number } {
   let next = data;
   let tagged = 0;
   const transactions = data.transactions.map((t) => {
-    if (t.card !== undefined || !["shortcut", "manual", "sample"].includes(t.source) || !t.raw) return t;
+    if (t.card || t.card_set_by_user || !["shortcut", "manual", "sample"].includes(t.source) || !t.raw) return t;
     const p = parseSms(t.raw);
-    if (!p.card) return { ...t, card: null };
+    if (!p.card) return t;
     const r = ensureCard(next, p.card);
     next = r.data;
     tagged++;

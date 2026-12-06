@@ -217,14 +217,19 @@ describe("card spends added before card tracking existed", () => {
       NOW,
     ).data;
     d = addManual(d, { amount: 100, merchant: "Credit card fee 2500", at: at(4, 10) }, NOW).data;
-    // Simulate data saved by the previous version: no cards, no card field on expenses
-    const old = { ...d, cards: undefined, transactions: d.transactions.map(({ card: _c, ...t }, i) => (i === 3 ? { ...t, card: null } : t)) };
+    // Simulate data saved by earlier versions: no cards; Zomato was reviewed in a version that saved
+    // card: null by default; Swiggy Instamart was explicitly set to "not a card spend"
+    const old = {
+      ...d,
+      cards: undefined,
+      transactions: d.transactions.map(({ card: _c, ...t }, i) => (i === 1 ? { ...t, card: null } : i === 3 ? { ...t, card: null, card_set_by_user: true } : t)),
+    };
     const up = migrate(old);
     expect(up.cards).toEqual([{ key: "HDFC 2942", bank: "HDFC", last4: "2942", name: "HDFC Bank Card ••2942" }]);
     expect(up.transactions.map((t) => [t.merchant, t.card])).toEqual([
       ["Pantaloons Fashion", "HDFC 2942"],
       ["Zomato Cybs", "HDFC 2942"],
-      ["Swiggy", null], // UPI from the account
+      ["Swiggy", undefined], // UPI from the account: no card in the SMS
       ["Swiggy Instamart", null], // you said "not a card spend"
       ["Credit card fee 2500", undefined], // quick add: untouched
     ]);
@@ -232,5 +237,19 @@ describe("card spends added before card tracking existed", () => {
     // running it again changes nothing
     expect(backfillCards(up).tagged).toBe(0);
     expect(migrate(up)).toBe(up);
+  });
+});
+
+describe("choosing the card yourself", () => {
+  it("saving a review without touching the card keeps automatic tagging possible; changing it is remembered", () => {
+    let d = ingestMessages(fresh(), [{ text: sms("899", "PANTALOONS FASHION", "2026-12-05:20:38:35"), at: at(5, 20) }], "shortcut", NOW).data;
+    const id = d.transactions[0].id;
+    // untouched card → stays on the card, not marked as your choice
+    d = reviewTxn(d, id, { kind: "personal", category_id: null }, NOW);
+    expect([d.transactions[0].card, d.transactions[0].card_set_by_user]).toEqual(["HDFC 2942", undefined]);
+    // you take it off the card → remembered, and the upgrade won't put it back
+    d = reviewTxn(d, id, { kind: "personal", category_id: null, card: null }, NOW);
+    expect([d.transactions[0].card, d.transactions[0].card_set_by_user]).toEqual([null, true]);
+    expect(migrate(d).transactions[0].card).toBeNull();
   });
 });
