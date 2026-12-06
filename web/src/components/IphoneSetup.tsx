@@ -88,6 +88,10 @@ export function IphoneSetup() {
               <code>CARDMEMBER</code> (card bill payments: “DEAR HDFCBANK CARDMEMBER, PAYMENT OF Rs. … RECEIVED”), and for any other word your bank
               uses. Use <strong>one plain word</strong>, typed as it appears in the SMS: a phrase with punctuation like <em>"Spent Rs."</em> may never
               match. Each needs the same actions, saving to the same files. A message caught twice is only counted once.
+              <span className="small muted">
+                {" "}Simplest: one automation with your bank's name as the word (e.g. <code>HDFC</code>) catches all its messages (card spends, UPI,
+                bill payments). OTPs, offers and notices are skipped automatically.
+              </span>
             </li>
           </ol>
           <h3>Part 2 · The “Review Expenses” shortcut</h3>
