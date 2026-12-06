@@ -114,8 +114,10 @@ export interface FriendBalance {
 export function friendBalances(all: Transaction[]): FriendBalance[] {
   const map = new Map<string, FriendBalance>();
   for (const t of all) {
-    if (t.status !== "done" || t.kind !== "split" || t.settled) continue;
+    if (t.status !== "done" || t.kind !== "split") continue;
     const names = (t.split_with ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+    // Per-friend settlement (older data only had one flag for the whole split).
+    const paid = new Set(t.settled_by ?? (t.settled ? (names.length ? names : ["Friends"]).map((n) => n.toLowerCase()) : []));
     const rest = t.amount - (t.my_share ?? 0);
     if (rest <= 0) continue;
     const people = names.length ? names : ["Friends"];
@@ -124,6 +126,7 @@ export function friendBalances(all: Transaction[]): FriendBalance[] {
     const share = t.my_share != null && Math.abs(t.my_share - exact) < 0.01 ? t.my_share : round2(exact);
     for (const n of people) {
       const k = n.toLowerCase();
+      if (paid.has(k)) continue;
       const cur = map.get(k) ?? { name: n, owed: 0, items: [] };
       cur.items.push({ txn: t, share, people: people.length + 1 });
       map.set(k, cur);
@@ -153,13 +156,9 @@ export function reminderText(f: FriendBalance, fmt: (n: number) => string): stri
   ].join("\n");
 }
 
-/** Total friends owe you across unsettled splits (rounded once, not per friend). */
+/** Total friends still owe you: the sum of each friend's unpaid shares. */
 export function totalOwed(all: Transaction[]): number {
-  return round2(
-    all
-      .filter((t) => t.status === "done" && t.kind === "split" && !t.settled)
-      .reduce((s, t) => s + Math.max(0, t.amount - (t.my_share ?? 0)), 0),
-  );
+  return round2(friendBalances(all).reduce((s, f) => s + f.owed, 0));
 }
 
 /** Spend in a month up to (and including) a given day of month. */

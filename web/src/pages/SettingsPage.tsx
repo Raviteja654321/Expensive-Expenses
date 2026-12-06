@@ -216,8 +216,8 @@ function exportCsv(data: AppData) {
   const rows = data.transactions
     .filter((t) => t.status === "done")
     .sort((a, b) => a.received_at.localeCompare(b.received_at))
-    .map((t) => [t.received_at, t.merchant, t.amount, t.currency, t.kind, t.category_id ? cats.get(t.category_id) : "", t.my_share, t.split_with, t.settled ? "yes" : "", t.note].map(cell).join(","));
-  const csv = ["date,merchant,amount,currency,type,category,my_share,split_with,settled,note", ...rows].join("\n");
+    .map((t) => [t.received_at, t.merchant, t.amount, t.currency, t.kind, t.category_id ? cats.get(t.category_id) : "", t.my_share, t.split_with, (t.settled_by ?? []).join(" "), t.card ?? "", t.note].map(cell).join(","));
+  const csv = ["date,merchant,amount,currency,type,category,my_share,split_with,paid_back,card,note", ...rows].join("\n");
   const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
   const a = document.createElement("a");
   a.href = url;

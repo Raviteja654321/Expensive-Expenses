@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ReviewInput, Transaction, TxnKind } from "../../../shared/types";
-import { clearDuplicate, deleteTxn, ignoreTxn, markDuplicate, reopenTxn, reviewTxn, ValidationError } from "../lib/actions";
+import { clearDuplicate, deleteTxn, ignoreTxn, markDuplicate, reopenTxn, reviewTxn, splitNames as namesOf, toggleFriendSettled, ValidationError } from "../lib/actions";
 import { currencySymbol, money, round2, when } from "../lib/format";
 import { useStore } from "../store";
 import { CategoryPicker } from "./CategoryPicker";
@@ -18,12 +18,20 @@ interface Props {
   onDeleted?: () => void;
 }
 
+function toLocalInput(iso: string): string {
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 const splitNames = (s: string | null | undefined) =>
   (s ?? "").split(",").map((x) => x.trim()).filter(Boolean);
 
 export function ReviewForm({ txn, mode, suggested, onSaved, onIgnored, onSkip, onReopened, onDeleted }: Props) {
   const { data, apply, toast } = useStore();
   const dup = txn.dup_of ? data.transactions.find((t) => t.id === txn.dup_of && t.status !== "ignored") : undefined;
+  const live = data.transactions.find((t) => t.id === txn.id);
+  const cards = data.cards ?? [];
   const people = useMemo(() => {
     const seen = new Map<string, string>();
     for (const t of [...data.transactions].reverse()) {
@@ -42,6 +50,8 @@ export function ReviewForm({ txn, mode, suggested, onSaved, onIgnored, onSkip, o
   const [merchant, setMerchant] = useState(txn.merchant);
   const [showRaw, setShowRaw] = useState(false);
   const [note, setNote] = useState(txn.note ?? "");
+  const [whenStr, setWhenStr] = useState(toLocalInput(txn.received_at));
+  const [card, setCard] = useState<string | null>(txn.card ?? null);
 
   const [splitMode, setSplitMode] = useState<SplitMode>(txn.kind === "split" ? "amount" : "equal");
   const [peopleCount, setPeopleCount] = useState(2);
@@ -120,6 +130,8 @@ export function ReviewForm({ txn, mode, suggested, onSaved, onIgnored, onSkip, o
       my_share: kind === "split" ? myShare : null,
       split_with: kind === "split" ? splitWith.join(", ") : null,
       note: note.trim() || null,
+      card,
+      ...(whenStr !== toLocalInput(txn.received_at) && whenStr ? { received_at: new Date(whenStr).toISOString() } : {}),
     };
     setBusy(true);
     run(() => {
@@ -183,6 +195,21 @@ export function ReviewForm({ txn, mode, suggested, onSaved, onIgnored, onSkip, o
                 <input id="a" className="input tnum" inputMode="decimal" value={amountStr} onChange={(e) => setAmountStr(e.target.value)} />
               </div>
             </div>
+            <div>
+              <label className="field" htmlFor="w">Date &amp; time</label>
+              <input id="w" className="input" type="datetime-local" value={whenStr} onChange={(e) => setWhenStr(e.target.value)} />
+            </div>
+            {cards.length > 0 && (
+              <div>
+                <label className="field" htmlFor="c">Paid with card</label>
+                <select id="c" className="input" value={card ?? ""} onChange={(e) => setCard(e.target.value || null)}>
+                  <option value="">Not a card spend</option>
+                  {cards.map((c) => (
+                    <option key={c.key} value={c.key}>{c.name}</option>
+                  ))}
+                </select>
+              </div>
+            )}
             <button className="btn sm" onClick={() => setEditingTop(false)}>Done</button>
           </div>
         ) : (
@@ -190,10 +217,11 @@ export function ReviewForm({ txn, mode, suggested, onSaved, onIgnored, onSkip, o
             <div className="merchant">{merchant}</div>
             <div className="amount tnum">{amountOk ? money(amount, cur) : "—"}</div>
             <div className="meta">
-              {when(txn.received_at)}
+              {when(whenStr ? new Date(whenStr).toISOString() : txn.received_at)}
+              {card && <span className="card-badge">💳 {cards.find((c) => c.key === card)?.name.replace(/^.*Card /, "") ?? card}</span>}
             </div>
             <div className="row" style={{ justifyContent: "center", gap: 16, marginTop: 6 }}>
-              <button className="linkbtn small" onClick={() => setEditingTop(true)}>Edit amount / merchant</button>
+              <button className="linkbtn small" onClick={() => setEditingTop(true)}>Edit amount, place or date</button>
               <button className="linkbtn small" onClick={() => setShowRaw((v) => !v)}>{showRaw ? "Hide message" : "Show message"}</button>
             </div>
           </>
@@ -321,6 +349,30 @@ export function ReviewForm({ txn, mode, suggested, onSaved, onIgnored, onSkip, o
                   {unusedPeople.map((p) => (
                     <button key={p} className="chip" onClick={() => addName(p)}>＋ {p}</button>
                   ))}
+                </div>
+              )}
+
+              {mode === "edit" && live?.kind === "split" && (
+                <div className="paidback">
+                  <h3>Who has paid you back?</h3>
+                  <div className="chips">
+                    {namesOf(live.split_with).map((n) => {
+                      const paid = (live.settled_by ?? []).includes(n);
+                      const label = (live.split_with ?? "Friends").split(",").map((x) => x.trim()).find((x) => x.toLowerCase() === n) ?? n;
+                      return (
+                        <button
+                          key={n}
+                          type="button"
+                          className={`friend-pill ${paid ? "paid" : "unpaid"}`}
+                          aria-pressed={paid}
+                          onClick={() => run(() => apply((d) => toggleFriendSettled(d, txn.id, n)))}
+                        >
+                          {paid ? "✓ " : ""}{label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="small muted" style={{ margin: "6px 0 0" }}>Tap a name when they pay you back. Green = paid.</p>
                 </div>
               )}
 

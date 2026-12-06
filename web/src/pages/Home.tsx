@@ -5,6 +5,7 @@ import { buildInsights, type Insight } from "../lib/insights";
 import { byCategory, expenses, inMonth, monthBounds, monthToDate, previousMonthKey, sum, totalOwed } from "../lib/stats";
 import { sampleInbox } from "../lib/samples";
 import { splitInbox } from "../lib/actions";
+import { cardCycles } from "../lib/cards";
 import { DonutChart } from "../components/charts/DonutChart";
 import type { ColorKey } from "../../../shared/types";
 import { Meter } from "../components/charts/Meter";
@@ -100,6 +101,31 @@ export function Home({ onReview, nav }: { onReview: () => void; nav: Nav }) {
           </span>
           <span aria-hidden>›</span>
         </button>
+      )}
+
+      {(data.cards ?? []).length > 0 && (
+        <div className="card home-cards">
+          <div className="spread">
+            <h2 style={{ margin: 0 }}>Cards</h2>
+            <button className="linkbtn small" onClick={() => nav("insights", "cards")}>Details ›</button>
+          </div>
+          {(data.cards ?? []).map((c) => {
+            const { current } = cardCycles(data, c.key);
+            return (
+              <button key={c.key} className="card-line" onClick={() => nav("insights", "cards")}>
+                <span aria-hidden>💳</span>
+                <span className="grow">
+                  <strong>{c.name}</strong>
+                  <div className="small muted">
+                    {current.from ? `Since ${new Date(current.from.paid_at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}` : "Since tracking began"} · your share{" "}
+                    {money(current.myShare, currency)}
+                  </div>
+                </span>
+                <strong className="tnum">{money(current.total, currency)}</strong>
+              </button>
+            );
+          })}
+        </div>
       )}
 
       {isNew && (

@@ -3,8 +3,8 @@
  * DOM-free so it can be unit-tested; the React store just calls these.
  */
 import { DEFAULT_CATEGORIES, merchantKey, suggestCategoryName } from "../../../shared/categorize";
-import { extractDate, parseSms, splitMessages } from "../../../shared/parser";
-import type { AppData, Category, ColorKey, Profile, ReviewInput, Transaction, TxnSource } from "../../../shared/types";
+import { cardKey, extractDate, parseCardPayment, parseSms, splitMessages, type CardRef } from "../../../shared/parser";
+import type { AppData, Card, CardPayment, Category, ColorKey, LogEntry, Profile, ReviewInput, Transaction, TxnSource } from "../../../shared/types";
 import { round2 } from "./format";
 
 const g = globalThis as { crypto?: { randomUUID?: () => string } };
@@ -46,10 +46,47 @@ export interface IngestEntry {
 
 export interface IngestResult {
   text: string;
-  status: "queued" | "duplicate" | "ignored";
+  status: "queued" | "duplicate" | "ignored" | "card-payment";
   reason?: string;
   txn?: Transaction;
+  payment?: CardPayment;
 }
+
+// ---------- diagnostics log ----------
+
+const LOG_MAX = 1000;
+const LOG_DAYS = 120;
+
+/** Adds entries to the on-device log, keeping the newest 1,000 from the last 120 days. */
+export function appendLog(data: AppData, entries: Omit<LogEntry, "id">[], now = new Date()): AppData {
+  if (!entries.length) return data;
+  const cutoff = now.getTime() - LOG_DAYS * 86_400_000;
+  const log = [...(data.log ?? []), ...entries.map((e) => ({ id: uid(), ...e, text: e.text.slice(0, 600) }))]
+    .filter((e) => Date.parse(e.at) >= cutoff)
+    .slice(-LOG_MAX);
+  return { ...data, log };
+}
+
+// ---------- cards ----------
+
+/** Registers a card the first time it's seen in an SMS. */
+export function ensureCard(data: AppData, ref: CardRef): { data: AppData; key: string } {
+  const key = cardKey(ref);
+  if ((data.cards ?? []).some((c) => c.key === key)) return { data, key };
+  const card: Card = { key, bank: ref.bank, last4: ref.last4, name: `${ref.bank ? `${ref.bank} Bank ` : ""}Card ••${ref.last4}` };
+  return { data: { ...data, cards: [...(data.cards ?? []), card] }, key };
+}
+
+export function addCardPayment(data: AppData, input: { card: string; amount: number; paid_at?: string; raw?: string; source?: TxnSource }, now = new Date()): AppData {
+  const amount = round2(Number(input.amount));
+  if (!Number.isFinite(amount) || amount <= 0) throw new ValidationError("Enter the amount you paid.");
+  if (!(data.cards ?? []).some((c) => c.key === input.card)) throw new ValidationError("Unknown card.");
+  const paid_at = input.paid_at && !Number.isNaN(Date.parse(input.paid_at)) ? new Date(input.paid_at).toISOString() : now.toISOString();
+  const p: CardPayment = { id: uid(), hash: `pay:${uid()}`, card: input.card, amount, paid_at, raw: input.raw ?? "Added by you", source: input.source ?? "manual" };
+  return { ...data, card_payments: [...(data.card_payments ?? []), p] };
+}
+
+export const deleteCardPayment = (data: AppData, id: string): AppData => ({ ...data, card_payments: (data.card_payments ?? []).filter((p) => p.id !== id) });
 
 const ISO_PREFIX_RE = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2}))\s*/;
 
@@ -181,24 +218,57 @@ export function ingestMessages(
   now = new Date(),
 ): { data: AppData; results: IngestResult[] } {
   const currency = data.profile?.currency ?? "INR";
-  const hashes = new Set(data.transactions.map((t) => t.hash));
+  const hashes = new Set([...data.transactions.map((t) => t.hash), ...(data.card_payments ?? []).map((p) => p.hash)]);
+  let next = data;
   const added: Transaction[] = [];
   const results: IngestResult[] = [];
+  const log: Omit<LogEntry, "id">[] = [];
+  const at = now.toISOString();
 
   for (const entry of entries.slice(0, 500)) {
     const text = entry.text.trim();
     const preview = text.slice(0, 80);
-    const parsed = parseSms(text);
-    if (!parsed.isTransaction || parsed.amount == null) {
-      results.push({ text: preview, status: "ignored", reason: parsed.reason ?? "not a spend" });
+    const hash = hashText(text.replace(/\s+/g, " ").toLowerCase());
+
+    // Credit-card bill payments are tracked on the card, not as expenses.
+    const pay = parseCardPayment(text);
+    if (pay) {
+      if (hashes.has(hash)) {
+        results.push({ text: preview, status: "duplicate", reason: "card payment already recorded" });
+        log.push({ at, source, outcome: "duplicate", reason: "card payment already recorded", text, amount: pay.amount, card: cardKey(pay.card) });
+        continue;
+      }
+      hashes.add(hash);
+      const r = ensureCard(next, pay.card);
+      next = r.data;
+      // Arrival time from the Shortcut when there is one, otherwise the date printed in the SMS.
+      const paid_at = receivedAt(entry, text, null, now);
+      const payment: CardPayment = { id: uid(), hash, card: r.key, amount: round2(pay.amount), paid_at, raw: text, source };
+      next = { ...next, card_payments: [...(next.card_payments ?? []), payment] };
+      results.push({ text: preview, status: "card-payment", payment });
+      log.push({ at, source, outcome: "card-payment", text, amount: payment.amount, card: r.key });
       continue;
     }
-    const hash = hashText(text.replace(/\s+/g, " ").toLowerCase());
+
+    const parsed = parseSms(text);
+    if (!parsed.isTransaction || parsed.amount == null) {
+      const reason = parsed.reason ?? "not a spend";
+      results.push({ text: preview, status: "ignored", reason });
+      log.push({ at, source, outcome: "ignored", reason, text, amount: parsed.amount, merchant: parsed.merchant });
+      continue;
+    }
     if (hashes.has(hash)) {
       results.push({ text: preview, status: "duplicate", reason: "already added" });
+      log.push({ at, source, outcome: "duplicate", reason: "already added", text, amount: parsed.amount, merchant: parsed.merchant });
       continue;
     }
     hashes.add(hash);
+    let card: string | null = null;
+    if (parsed.card) {
+      const r = ensureCard(next, parsed.card);
+      next = r.data;
+      card = r.key;
+    }
     const txn: Transaction = {
       id: uid(),
       hash,
@@ -215,15 +285,18 @@ export function ingestMessages(
       split_with: null,
       note: null,
       source,
-      created_at: now.toISOString(),
+      created_at: at,
       reviewed_at: null,
       settled: false,
+      card,
     };
     txn.dup_of = findDuplicate([...data.transactions, ...added], txn)?.id ?? null;
     added.push(txn);
     results.push({ text: preview, status: "queued", txn });
+    log.push({ at, source, outcome: "queued", text, amount: txn.amount, merchant: txn.merchant, card });
   }
-  return { data: added.length ? { ...data, transactions: [...data.transactions, ...added] } : data, results };
+  if (added.length) next = { ...next, transactions: [...next.transactions, ...added] };
+  return { data: appendLog(next, log, now), results };
 }
 
 // ---------- quick add & duplicates ----------
@@ -254,7 +327,7 @@ export function findDuplicate(all: Transaction[], txn: Transaction): Transaction
 
 export function addManual(
   data: AppData,
-  input: { amount: number; merchant: string; at?: string; via?: string | null },
+  input: { amount: number; merchant: string; at?: string; via?: string | null; card?: string | null },
   now = new Date(),
 ): { data: AppData; txn: Transaction } {
   const amount = round2(Number(input.amount));
@@ -277,6 +350,7 @@ export function addManual(
     my_share: null,
     split_with: null,
     note: via ? `Paid with ${via}` : null,
+    card: input.card && (data.cards ?? []).some((c) => c.key === input.card) ? input.card : null,
     source: "quick",
     created_at: now.toISOString(),
     reviewed_at: null,
@@ -330,19 +404,34 @@ export function reviewTxn(data: AppData, id: string, input: ReviewInput, now = n
     splitWith = input.split_with?.trim().slice(0, 200) || null;
   }
   const merchant = input.merchant?.trim().slice(0, 80) || txn.merchant;
-  let next = updateTxn(data, id, (t) => ({
-    ...t,
-    status: "done",
-    kind: input.kind,
-    category_id: input.category_id ?? null,
-    amount: round2(amount),
-    merchant,
-    my_share: round2(myShare),
-    split_with: splitWith,
-    note: input.note === undefined ? t.note : input.note?.trim().slice(0, 300) || null,
-    reviewed_at: now.toISOString(),
-    settled: input.kind === "split" ? t.settled : false,
-  }));
+  let received_at = txn.received_at;
+  if (input.received_at !== undefined) {
+    const t = Date.parse(input.received_at);
+    if (Number.isNaN(t)) throw new ValidationError("That date isn't valid.");
+    if (t > now.getTime() + 24 * 3_600_000) throw new ValidationError("The date can't be in the future.");
+    received_at = new Date(t).toISOString();
+  }
+  if (input.card && !(data.cards ?? []).some((c) => c.key === input.card)) throw new ValidationError("Unknown card.");
+  let next = updateTxn(data, id, (t) => {
+    const names = input.kind === "split" ? splitNames(splitWith) : [];
+    const settled_by = (t.settled_by ?? []).filter((n) => names.includes(n));
+    return {
+      ...t,
+      status: "done",
+      kind: input.kind,
+      category_id: input.category_id ?? null,
+      amount: round2(amount),
+      merchant,
+      received_at,
+      my_share: round2(myShare),
+      split_with: splitWith,
+      note: input.note === undefined ? t.note : input.note?.trim().slice(0, 300) || null,
+      reviewed_at: now.toISOString(),
+      card: input.card === undefined ? (t.card ?? null) : input.card,
+      settled_by,
+      settled: names.length > 0 && names.every((n) => settled_by.includes(n)),
+    };
+  });
   const key = merchantKey(merchant);
   if (input.category_id && key) next = { ...next, rules: { ...next.rules, [key]: input.category_id } };
   return next;
@@ -352,20 +441,56 @@ export const ignoreTxn = (data: AppData, id: string, now = new Date()) =>
   updateTxn(data, id, (t) => ({ ...t, status: "ignored", reviewed_at: now.toISOString() }));
 
 export const reopenTxn = (data: AppData, id: string) =>
-  updateTxn(data, id, (t) => ({ ...t, status: "pending", kind: null, category_id: null, my_share: null, split_with: null, reviewed_at: null, settled: false }));
+  updateTxn(data, id, (t) => ({ ...t, status: "pending", kind: null, category_id: null, my_share: null, split_with: null, reviewed_at: null, settled: false, settled_by: [] }));
 
 export const deleteTxn = (data: AppData, id: string): AppData => ({ ...data, transactions: data.transactions.filter((t) => t.id !== id) });
 
+/** Lower-cased friend names on a split ("Friends" when no names were given). */
+export function splitNames(splitWith: string | null | undefined): string[] {
+  const names = (splitWith ?? "").split(",").map((n) => n.trim().toLowerCase()).filter(Boolean);
+  return names.length ? names : ["friends"];
+}
+
+function withSettled(t: Transaction, settled_by: string[]): Transaction {
+  const names = splitNames(t.split_with);
+  const clean = [...new Set(settled_by.filter((n) => names.includes(n)))];
+  return { ...t, settled_by: clean, settled: names.every((n) => clean.includes(n)) };
+}
+
+/** Marks one friend as paid back (or not) on every split they're part of. Others on those splits are unaffected. */
 export function settleFriend(data: AppData, name: string, settled = true): AppData {
-  const k = name.toLowerCase();
+  const k = name.trim().toLowerCase();
   return {
     ...data,
-    transactions: data.transactions.map((t) =>
-      t.kind === "split" && t.status === "done" && (t.split_with ?? "Friends").split(",").some((n) => n.trim().toLowerCase() === k)
-        ? { ...t, settled }
-        : t,
-    ),
+    transactions: data.transactions.map((t) => {
+      if (t.kind !== "split" || t.status !== "done" || !splitNames(t.split_with).includes(k)) return t;
+      const cur = t.settled_by ?? [];
+      return withSettled(t, settled ? [...cur, k] : cur.filter((n) => n !== k));
+    }),
   };
+}
+
+/** Toggles one friend's "paid back" state on one split. */
+export function toggleFriendSettled(data: AppData, id: string, name: string): AppData {
+  const k = name.trim().toLowerCase();
+  return updateTxn(data, id, (t) => {
+    if (t.kind !== "split") throw new ValidationError("This isn't a split.");
+    const cur = t.settled_by ?? [];
+    return withSettled(t, cur.includes(k) ? cur.filter((n) => n !== k) : [...cur, k]);
+  });
+}
+
+/** Brings older saved data up to date (e.g. the single "settled" flag becomes per-friend). */
+export function migrate(data: AppData): AppData {
+  let changed = false;
+  const transactions = data.transactions.map((t) => {
+    if (t.kind === "split" && t.settled_by === undefined) {
+      changed = true;
+      return { ...t, settled_by: t.settled ? splitNames(t.split_with) : [] };
+    }
+    return t;
+  });
+  return changed ? { ...data, transactions } : data;
 }
 
 // ---------- categories ----------
@@ -422,14 +547,17 @@ export function validateBackup(raw: unknown): AppData {
   if (!d || typeof d !== "object" || d.version !== 1 || !Array.isArray(d.transactions) || !Array.isArray(d.categories)) {
     throw new ValidationError("That file isn't an Expensive Expenses backup.");
   }
-  return {
+  return migrate({
     version: 1,
     profile: d.profile ?? null,
     categories: d.categories,
     transactions: d.transactions.map((t) => ({ ...t, settled: !!t.settled })),
     rules: d.rules ?? {},
     last_backup_at: d.last_backup_at ?? null,
-  };
+    cards: Array.isArray(d.cards) ? d.cards : [],
+    card_payments: Array.isArray(d.card_payments) ? d.card_payments : [],
+    log: Array.isArray(d.log) ? d.log : [],
+  });
 }
 
 /** Adds what's in the backup that isn't here yet (matched by message), keeping your current data. */
@@ -452,8 +580,18 @@ export function mergeBackup(current: AppData, backup: AppData): { data: AppData;
     .filter((t) => !hashes.has(t.hash))
     .map((t) => ({ ...t, category_id: t.category_id ? (idMap.get(t.category_id) ?? null) : null }));
   const rules = { ...Object.fromEntries(Object.entries(backup.rules).map(([k, v]) => [k, idMap.get(v) ?? v])), ...current.rules };
+  const cardKeys = new Set((current.cards ?? []).map((c) => c.key));
+  const payHashes = new Set((current.card_payments ?? []).map((p) => p.hash));
   return {
-    data: { ...current, profile: current.profile ?? backup.profile, categories, rules, transactions: [...current.transactions, ...incoming] },
+    data: {
+      ...current,
+      profile: current.profile ?? backup.profile,
+      categories,
+      rules,
+      transactions: [...current.transactions, ...incoming],
+      cards: [...(current.cards ?? []), ...(backup.cards ?? []).filter((c) => !cardKeys.has(c.key))],
+      card_payments: [...(current.card_payments ?? []), ...(backup.card_payments ?? []).filter((p) => !payHashes.has(p.hash))],
+    },
     added: incoming.length,
   };
 }

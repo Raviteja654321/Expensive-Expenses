@@ -39,8 +39,12 @@ export interface Transaction {
   source: TxnSource;
   created_at: string;
   reviewed_at: string | null;
-  /** For splits: friends have paid you back. */
+  /** For splits: true once every friend on it has paid you back (kept in sync with settled_by). */
   settled: boolean;
+  /** For splits: lower-cased names of the friends who have paid you back. */
+  settled_by?: string[];
+  /** Card this was paid with, e.g. "HDFC 2942" (detected from the SMS, or chosen by you). */
+  card?: string | null;
   /** Set when this looks like the same payment as another transaction (e.g. a quick add and its later bank SMS). */
   dup_of?: string | null;
 }
@@ -52,6 +56,40 @@ export interface Profile {
   created_at: string;
 }
 
+export interface Card {
+  /** Stable key, e.g. "HDFC 2942". */
+  key: string;
+  bank: string | null;
+  last4: string;
+  name: string;
+}
+
+/** A credit-card bill payment ("PAYMENT OF Rs. 48150.54 RECEIVED TOWARDS YOUR CREDIT CARD ENDING WITH 2942"). */
+export interface CardPayment {
+  id: string;
+  hash: string;
+  card: string;
+  amount: number;
+  paid_at: string; // ISO
+  raw: string;
+  source: TxnSource;
+}
+
+export type LogOutcome = "queued" | "duplicate" | "ignored" | "card-payment" | "handoff" | "error";
+
+/** One line of the on-device diagnostics log: what arrived and what the app did with it. */
+export interface LogEntry {
+  id: string;
+  at: string; // when the app received it
+  source: TxnSource | "link";
+  outcome: LogOutcome;
+  reason?: string;
+  text: string; // the message (first 600 characters), or a note for hand-offs
+  amount?: number | null;
+  merchant?: string | null;
+  card?: string | null;
+}
+
 export interface AppData {
   version: 1;
   profile: Profile | null;
@@ -60,6 +98,9 @@ export interface AppData {
   /** merchantKey → category id, learned from your choices. */
   rules: Record<string, string>;
   last_backup_at: string | null;
+  cards?: Card[];
+  card_payments?: CardPayment[];
+  log?: LogEntry[];
 }
 
 export interface ReviewInput {
@@ -70,4 +111,8 @@ export interface ReviewInput {
   my_share?: number | null;
   split_with?: string | null;
   note?: string | null;
+  /** New date/time (ISO), when you change it. */
+  received_at?: string;
+  /** Card it was paid with; null = not a card spend; undefined = keep as is. */
+  card?: string | null;
 }

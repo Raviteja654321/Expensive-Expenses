@@ -6,6 +6,26 @@ import { Modal } from "./Modal";
 import { ReviewForm } from "./ReviewForm";
 
 /** Expenses grouped by day; tap one to edit it. */
+/** One pill per friend on a split: green once they've paid you back, dark until then. */
+export function FriendPills({ t }: { t: Transaction }) {
+  const names = (t.split_with ?? "").split(",").map((n) => n.trim()).filter(Boolean);
+  const list = names.length ? names : ["Friends"];
+  const paid = new Set(t.settled_by ?? (t.settled ? list.map((n) => n.toLowerCase()) : []));
+  return (
+    <span className="friend-pills">
+      {list.map((n) => {
+        const ok = paid.has(n.toLowerCase());
+        return (
+          <span key={n} className={`friend-pill ${ok ? "paid" : "unpaid"}`} title={ok ? `${n} paid you back` : `${n} hasn't paid yet`}>
+            {ok ? "✓ " : ""}
+            {n}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
 /**
  * Expenses grouped by day; tap one to edit it.
  * `compact`: one short list (date on each row), used inside dropdowns.
@@ -60,7 +80,8 @@ export function TxnList({ items, empty, compact = false }: { items: Transaction[
                 <span className="mt-date">{new Date(t.received_at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</span>
                 <span className="mt-name">
                   {t.merchant}
-                  {t.kind === "split" && <span className={`pill${t.settled ? " settled" : ""}`}>{t.settled ? "Settled" : "Split"}</span>}
+                  {t.card && <span className="pill card">💳</span>}
+                  {t.kind === "split" && <FriendPills t={t} />}
                 </span>
                 <span className="mt-amt tnum">{money(t.my_share ?? t.amount, t.currency)}</span>
               </button>
@@ -89,7 +110,8 @@ export function TxnList({ items, empty, compact = false }: { items: Transaction[
                     <div className="title">{t.merchant}</div>
                     <div className="sub">
                       {c?.name ?? "Uncategorized"}
-                      {t.kind === "split" && <span className={`pill${t.settled ? " settled" : ""}`}>{t.settled ? "Settled" : "Split"}{t.split_with ? ` · ${t.split_with}` : ""}</span>}
+                      {t.card && <span className="pill card">💳 {t.card.replace(/^.* /, "••")}</span>}
+                      {t.kind === "split" && <FriendPills t={t} />}
                     </div>
                   </span>
                   <span className="amt tnum">

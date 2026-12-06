@@ -14,7 +14,9 @@ function localInputValue(d: Date): string {
 
 /** Type in a payment yourself, e.g. right after paying with GPay or PhonePe. */
 export function QuickAdd({ via: initialVia, onClose, onAdded }: { via?: string | null; onClose: () => void; onAdded: (t: Transaction) => void }) {
-  const { apply, currency } = useStore();
+  const { apply, currency, data } = useStore();
+  const cards = data.cards ?? [];
+  const [card, setCard] = useState<string | null>(null);
   const [amount, setAmount] = useState("");
   const [merchant, setMerchant] = useState("");
   const [via, setVia] = useState<string | null>(initialVia ? VIA.find((v) => v.toLowerCase() === initialVia.toLowerCase()) ?? initialVia : null);
@@ -26,7 +28,8 @@ export function QuickAdd({ via: initialVia, onClose, onAdded }: { via?: string |
     try {
       let created: Transaction | undefined;
       apply((d) => {
-        const r = addManual(d, { amount: Number(amount), merchant, via, at: new Date(at).toISOString() });
+        const cardName = card ? cards.find((c) => c.key === card)?.name : null;
+        const r = addManual(d, { amount: Number(amount), merchant, via: cardName ?? via, card, at: new Date(at).toISOString() });
         created = r.txn;
         return r.data;
       });
@@ -50,9 +53,14 @@ export function QuickAdd({ via: initialVia, onClose, onAdded }: { via?: string |
         <div>
           <label className="field">Paid with</label>
           <div className="chips">
-            {VIA.map((v) => (
-              <button type="button" key={v} className="chip sm" aria-pressed={via === v} onClick={() => setVia(via === v ? null : v)}>
+            {VIA.filter((v) => !(v === "Card" && cards.length)).map((v) => (
+              <button type="button" key={v} className="chip sm" aria-pressed={!card && via === v} onClick={() => { setCard(null); setVia(via === v ? null : v); }}>
                 {v}
+              </button>
+            ))}
+            {cards.map((c) => (
+              <button type="button" key={c.key} className="chip sm" aria-pressed={card === c.key} onClick={() => { setVia(null); setCard(card === c.key ? null : c.key); }}>
+                💳 {c.name.replace(/^(.*) Bank Card /, "$1 ")}
               </button>
             ))}
           </div>

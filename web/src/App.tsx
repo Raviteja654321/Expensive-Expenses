@@ -20,7 +20,7 @@ const TABS: { key: Tab; label: string; icon: string; title: string }[] = [
   { key: "categories", label: "Budgets", icon: "🏷️", title: "Categories" },
   { key: "settings", label: "Settings", icon: "⚙️", title: "Settings" },
 ];
-const VIEWS: InsightView[] = ["breakdown", "trends", "categories", "calendar", "merchants", "friends", "tips"];
+const VIEWS: InsightView[] = ["breakdown", "cards", "trends", "categories", "calendar", "merchants", "friends", "tips"];
 
 function parseHash(): { tab: Tab; view: InsightView } {
   const [t, v] = location.hash.replace(/^#\/?/, "").split("/");
@@ -74,10 +74,12 @@ function Main() {
   useEffect(() => {
     if (!arrived) return;
     const n = arrived.filter((r) => r.status === "queued").length;
-    const skipped = arrived.length - n;
+    const pays = arrived.filter((r) => r.status === "card-payment");
+    const skipped = arrived.length - n - pays.length;
     clearArrived();
+    if (pays.length) toast(`Card payment recorded: ${pays.map((p) => `₹${p.payment!.amount.toLocaleString("en-IN")} to ${p.payment!.card}`).join(", ")}`);
     if (n > 0) requestReview();
-    else toast(skipped ? `Nothing new (${skipped} message${skipped > 1 ? "s" : ""} skipped or already added)` : "No new messages");
+    else if (!pays.length) toast(skipped ? `Nothing new (${skipped} message${skipped > 1 ? "s" : ""} skipped or already added)` : "No new messages");
   }, [arrived, clearArrived, requestReview, toast]);
 
   useEffect(() => {

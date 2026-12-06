@@ -11,6 +11,7 @@ import { settleFriend } from "../lib/actions";
 import { categoryBuckets, inRange, parseYmd, presetRange, rangeDays, type DateRange } from "../lib/range";
 import { DonutChart } from "../components/charts/DonutChart";
 import { DateRangePicker } from "../components/DateRangePicker";
+import { CardsView } from "./CardsView";
 import { ColumnChart } from "../components/charts/ColumnChart";
 import { HBars } from "../components/charts/HBars";
 import { Heatmap } from "../components/charts/Heatmap";
@@ -20,9 +21,10 @@ import { Modal } from "../components/Modal";
 import { MonthSwitch } from "../components/MonthSwitch";
 import { TxnList } from "../components/TxnList";
 
-export type InsightView = "breakdown" | "trends" | "categories" | "calendar" | "merchants" | "friends" | "tips";
+export type InsightView = "breakdown" | "cards" | "trends" | "categories" | "calendar" | "merchants" | "friends" | "tips";
 const VIEWS: { key: InsightView; label: string }[] = [
   { key: "breakdown", label: "🥧 Breakdown" },
+  { key: "cards", label: "💳 Cards" },
   { key: "trends", label: "📈 Trends" },
   { key: "categories", label: "🏷️ Categories" },
   { key: "calendar", label: "🗓️ Calendar" },
@@ -52,7 +54,7 @@ export function Insights({ view, setView }: { view: InsightView; setView: (v: In
           </button>
         ))}
       </div>
-      {view !== "friends" && view !== "tips" && view !== "breakdown" && (
+      {view !== "friends" && view !== "tips" && view !== "breakdown" && view !== "cards" && (
         <div className="filter-row">
           <MonthSwitch value={month} onChange={setMonth} />
           <span className="small muted tnum">{fmt(sum(monthList))} · {monthList.length} expenses</span>
@@ -60,13 +62,14 @@ export function Insights({ view, setView }: { view: InsightView; setView: (v: In
       )}
 
       {view === "breakdown" && <Breakdown list={list} fmt={fmt} />}
+      {view === "cards" && <CardsView fmt={fmt} />}
       {view === "trends" && <Trends list={list} month={month} monthList={monthList} fmt={fmt} currency={currency} />}
       {view === "categories" && <CategoriesView list={list} month={month} monthList={monthList} fmt={fmt} currency={currency} />}
       {view === "calendar" && <CalendarView month={month} monthList={monthList} fmt={fmt} />}
       {view === "merchants" && <MerchantsView monthList={monthList} fmt={fmt} />}
       {view === "friends" && <FriendsView fmt={fmt} />}
       {view === "tips" && <TipsView onOpen={(l) => setView(l === "trends" ? "trends" : l)} />}
-      {view !== "friends" && view !== "tips" && view !== "breakdown" && list.length === 0 && (
+      {view !== "friends" && view !== "tips" && view !== "breakdown" && view !== "cards" && list.length === 0 && (
         <div className="card empty">
           <div className="big">📊</div>
           <p>Charts appear here once you've reviewed a few expenses.</p>

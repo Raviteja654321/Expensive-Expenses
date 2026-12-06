@@ -77,7 +77,13 @@ describe("review + learning", () => {
     expect([t.status, t.kind, t.my_share]).toEqual(["done", "split", 100]);
     expect(friendBalances(d.transactions).map((f) => [f.name, f.owed])).toEqual([["Rahul", 100], ["Priya", 100]]);
     d = settleFriend(d, "rahul");
-    expect(friendBalances(d.transactions)).toEqual([]); // the split is settled for everyone on it
+    // Only Rahul has paid: Priya still owes, and the split isn't fully settled yet
+    expect(friendBalances(d.transactions).map((f) => [f.name, f.owed])).toEqual([["Priya", 100]]);
+    expect(d.transactions[0].settled_by).toEqual(["rahul"]);
+    expect(d.transactions[0].settled).toBe(false);
+    d = settleFriend(d, "Priya");
+    expect(friendBalances(d.transactions)).toEqual([]);
+    expect(d.transactions[0].settled).toBe(true);
   });
 
   it("rejects a share larger than the amount", () => {

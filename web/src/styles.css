@@ -2038,3 +2038,118 @@ details[open] > summary::after {
   display: block;
   padding: 0;
 }
+
+/* per-friend settlement: green = paid back, dark = still owes */
+.friend-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: 6px;
+  vertical-align: 1px;
+}
+.friend-pill {
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 650;
+  padding: 2px 8px;
+  line-height: 1.4;
+}
+.friend-pill.unpaid {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.friend-pill.paid {
+  background: var(--good-soft);
+  color: var(--good);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--good) 35%, transparent);
+}
+.paidback .friend-pill {
+  font-size: 14px;
+  padding: 7px 14px;
+  min-height: 36px;
+  cursor: pointer;
+}
+.paidback h3 {
+  margin-top: 14px;
+}
+.pill.card {
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.card-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-weight: 600;
+}
+.txn-row .sub {
+  white-space: normal;
+}
+
+/* cards */
+.cycle {
+  margin-top: 12px;
+}
+.cycle-total {
+  font-size: 40px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  margin: 2px 0 4px;
+}
+.tally {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.tally.ok {
+  background: var(--good-soft);
+  color: var(--good);
+}
+.tally.off {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.pay-history {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+}
+.pay-history li {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto;
+  gap: 10px;
+  align-items: center;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+}
+.pay-history .ok {
+  color: var(--good);
+}
+.pay-history .off {
+  color: var(--warn);
+}
+.home-cards .card-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  background: none;
+  border: 0;
+  padding: 6px 0;
+  text-align: left;
+  color: var(--text);
+}
+.home-cards .card-line + .card-line {
+  border-top: 1px solid var(--border);
+}
+
