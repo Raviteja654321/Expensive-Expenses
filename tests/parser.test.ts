@@ -192,3 +192,50 @@ describe("extractDate", () => {
     expect(extractDate("Rs 99 debited to SPOTIFY. Call 18002586161", "INR", 2026)).toBeNull();
   });
 });
+
+import { cardKey, extractCard, parseCardPayment } from "../shared/parser";
+
+// The exact HDFC messages from the screenshots (Dec 2026).
+const HDFC_CARD = [
+  ["Spent Rs.892 On HDFC Bank Card 2942 At ..NAGARJUNA ANDHRA_ On 2026-12-05:15:37:57.Not You? To Block+Reissue Call 18002586161/SMS BLOCK CC 2942 to 7308080808", 892, "Nagarjuna Andhra"],
+  ["Spent Rs.400 On HDFC Bank Card 2942 At ..FOR SREE VENKATE_ On 2026-12-05:16:19:19.Not You? To Block+Reissue Call 18002586161/SMS BLOCK CC 2942 to 7308080808", 400, "For Sree Venkate"],
+  ["Spent Rs.6200 On HDFC Bank Card 2942 At ..JEWEL_ On 2026-12-05:19:30:42.Not You? To Block+Reissue Call 18002586161/SMS BLOCK CC 2942 to 7308080808", 6200, "Jewel"],
+  ["Spent Rs.899 On HDFC Bank Card 2942 At PANTALOONS FASHION On 2026-12-05:20:38:35.Not You? To Block+Reissue Call 18002586161/SMS BLOCK CC 2942 to 7308080808", 899, "Pantaloons Fashion"],
+  ["Spent Rs.642.84 On HDFC Bank Card 2942 At ZOMATO CYBS On 2026-12-05:21:37:12.Not You? To Block+Reissue Call 18002586161/SMS BLOCK CC 2942 to 7308080808", 642.84, "Zomato Cybs"],
+  ["Spent Rs.238 On HDFC Bank Card 2942 At Swiggy Instamart On 2026-12-05:21:43:20.Not You? To Block+Reissue Call 18002586161/SMS BLOCK CC 2942 to 7308080808", 238, "Swiggy Instamart"],
+] as const;
+
+describe("HDFC credit card SMS (Dec 2026 screenshots)", () => {
+  it.each(HDFC_CARD)("%s", (sms, amount, merchant) => {
+    const p = parseSms(sms);
+    expect(p.isTransaction).toBe(true);
+    expect(p.amount).toBe(amount);
+    expect(p.merchant).toBe(merchant);
+    expect(p.card).toEqual({ bank: "HDFC", last4: "2942" });
+  });
+
+  it("reads the bill payment as a card payment, not an expense", () => {
+    const sms = "DEAR HDFCBANK CARDMEMBER, PAYMENT OF Rs. 48150.54 RECEIVED TOWARDS YOUR CREDIT CARD ENDING WITH 2942 ON 6-12-2026.YOUR AVAILABLE LIMIT IS RS. 541000.00";
+    expect(parseSms(sms).isTransaction).toBe(false);
+    const pay = parseCardPayment(sms)!;
+    expect(pay.amount).toBe(48150.54);
+    expect(cardKey(pay.card)).toBe("HDFC 2942");
+    expect(pay.date).toEqual({ y: 2026, m: 12, d: 6, hh: null, mm: null });
+  });
+
+  it("does not treat spends, OTPs, due reminders or UPI debits as card payments", () => {
+    expect(parseCardPayment(HDFC_CARD[0][0])).toBeNull();
+    expect(parseCardPayment("OTP is 191747 for txn of INR 642.84 at ZOMATO CYBS on HDFC Bank card ending 2942. Valid till 09:39.")).toBeNull();
+    expect(parseCardPayment("Your HDFC Bank Credit Card ending 2942 statement: Total due Rs.48150.54, minimum due Rs.2400, due by 25-12-2026")).toBeNull();
+    expect(extractCard("Rs 340 debited from A/c XX1234 on 24-11-2026 towards BIGBASKET")).toBeNull();
+    expect(extractCard("Rs 340 spent on HDFC Bank Debit Card XX5678 at BIGBASKET")).toBeNull();
+  });
+
+  it.each([
+    ["INR 450.00 spent using ICICI Bank Card XX1234 on 24-Nov-26 on ZOMATO LTD.", "ICICI 1234"],
+    ["American Express: A charge of $89.00 at UBER EATS was made on your Card ending in 1004.", "AMEX 1004"],
+    ["Chase: You made a $6.45 transaction with STARBUCKS on card ending 4421", "Card 4421"],
+  ])("finds the card in %s", (sms, key) => {
+    expect(cardKey(extractCard(sms)!)).toBe(key);
+  });
+});

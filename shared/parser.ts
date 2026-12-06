@@ -1,6 +1,13 @@
 import type { Direction } from "./types";
 
+export interface CardRef {
+  bank: string | null;
+  last4: string;
+}
+
 export interface ParsedSms {
+  /** The card a spend was made with, when the SMS names one (credit cards only). */
+  card?: CardRef | null;
   /** false when the message is clearly not a spend (OTP, credit, reminder, no amount). */
   isTransaction: boolean;
   /** Why the message was skipped, when isTransaction is false. */
@@ -104,6 +111,10 @@ export function cleanMerchant(raw: string): string | null {
     .replace(/^(vpa|upi|m\/s\.?)[\s:\-\/]+/i, "")
     .replace(/^(upi|imps|neft|pos|ecom)[\-\/]/i, "")
     .replace(/[\s.,;:\-*]+$/, "")
+    // Card terminals pad names with dots/underscores: "..NAGARJUNA ANDHRA_" → "NAGARJUNA ANDHRA"
+    .replace(/^[^a-z0-9]+/i, "")
+    .replace(/[^a-z0-9)'’]+$/i, "")
+    .replace(/_+/g, " ")
     .trim();
   if (s.includes("@")) {
     // UPI handle like rahul.k@okaxis → "Rahul K"; long machine handles stay as-is.
@@ -164,6 +175,7 @@ export function parseSms(input: string): ParsedSms {
 
   const merchant = extractMerchant(text);
   const result: ParsedSms = {
+    card: direction === "debit" ? extractCard(text) : null,
     isTransaction: direction !== "credit",
     amount: amt.amount,
     currency: amt.currency,
@@ -253,4 +265,44 @@ export function extractDate(text: string, currency: string | null, thisYear = ne
     if (res) return res;
   }
   return null;
+}
+
+// ---------- cards ----------
+
+const BANK_RE =
+  /\b(HDFC|ICICI|SBI|AXIS|KOTAK|AMEX|AMERICAN EXPRESS|HSBC|CITI|IDFC|YES|RBL|INDUSIND|BOB|STANDARD CHARTERED|ONECARD|FEDERAL|AU)(?=\s*bank|\b)/i;
+
+/** "HDFC Bank Card 2942", "Card XX1234", "card ending in 1004", "CREDIT CARD ENDING WITH 2942". Debit cards are skipped. */
+export function extractCard(text: string): CardRef | null {
+  if (/\bdebit\s+card\b/i.test(text)) return null;
+  const m = /\bcard\b[^0-9\n]{0,22}?[x*]*(\d{4})\b/i.exec(text);
+  if (!m) return null;
+  const b = BANK_RE.exec(text);
+  let bank = b ? b[1].toUpperCase() : null;
+  if (bank === "AMERICAN EXPRESS") bank = "AMEX";
+  return { bank, last4: m[1] };
+}
+
+export const cardKey = (c: CardRef) => (c.bank ? `${c.bank} ${c.last4}` : `Card ${c.last4}`);
+
+export interface ParsedCardPayment {
+  amount: number;
+  card: CardRef;
+  date: SmsDate | null;
+}
+
+/** A credit-card bill payment: "PAYMENT OF Rs. 48150.54 RECEIVED TOWARDS YOUR CREDIT CARD ENDING WITH 2942 ON 6-12-2026". */
+export function parseCardPayment(input: string): ParsedCardPayment | null {
+  const text = (input ?? "").replace(/\s+/g, " ").trim();
+  if (!/credit\s*card|cardmember/i.test(text)) return null;
+  if (
+    !/\bpayment\b.{0,40}?\breceived\b|\breceived\b.{0,20}?\bpayment\b|\bthank you for (?:your |the )?payment\b|\bpayment\b.{0,30}?\b(?:credited|successful)\b/i.test(text)
+  ) {
+    return null;
+  }
+  if (/\b(will be|is due|due (?:on|by|date)|minimum (?:amount )?due|total (?:amount )?due)\b/i.test(text)) return null;
+  const amt = extractAmount(text);
+  const card = extractCard(text);
+  if (!amt || !card) return null;
+  return { amount: amt.amount, card, date: extractDate(text, amt.currency) };
 }
