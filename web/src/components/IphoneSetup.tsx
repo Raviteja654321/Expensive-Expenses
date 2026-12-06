@@ -79,9 +79,15 @@ export function IphoneSetup() {
               <strong>Shortcuts</strong> folder, with <strong>Make New Line</strong> on.
             </li>
             <li>
-              Tap <strong>Done</strong>. Make the same automation for <code>Spent</code> (credit cards) and <code>Sent</code> (UPI), and for any other
-              word your bank uses. Use <strong>one plain word</strong>: a phrase with punctuation like <em>"Spent Rs."</em> may never match. Each needs
-              the same two actions, saving to the same <code>expenses-inbox.txt</code>. A message caught twice is only counted once.
+              <em>Recommended, for checking later:</em> add a second <strong>Append to Text File</strong> with the same <em>Text</em> to{" "}
+              <code>expenses-log.txt</code>. This file is never emptied, so if an expense ever doesn't pop up, open Files → iCloud Drive → Shortcuts →{" "}
+              <code>expenses-log.txt</code>. If the SMS isn't there, the iPhone never ran the automation for it.
+            </li>
+            <li>
+              Tap <strong>Done</strong>. Make the same automation for <code>Spent</code> (credit cards), <code>Sent</code> (UPI) and{" "}
+              <code>CARDMEMBER</code> (card bill payments: “DEAR HDFCBANK CARDMEMBER, PAYMENT OF Rs. … RECEIVED”), and for any other word your bank
+              uses. Use <strong>one plain word</strong>, typed as it appears in the SMS: a phrase with punctuation like <em>"Spent Rs."</em> may never
+              match. Each needs the same actions, saving to the same files. A message caught twice is only counted once.
             </li>
           </ol>
           <h3>Part 2 · The “Review Expenses” shortcut</h3>
@@ -219,6 +225,11 @@ export function IphoneSetup() {
         <summary>Not working?</summary>
         <ul className="muted">
           <li>The automation must be set to <strong>Run Immediately</strong>.</li>
+          <li>
+            Check <strong>Settings → Diagnostics</strong> in this app: it lists every message the app received and why any was skipped. If a message
+            isn't there, look in <code>expenses-log.txt</code> to see whether the iPhone caught it.
+          </li>
+          <li>iOS only runs an automation for messages that arrive after you create or change it. Older ones can be pasted with Paste from clipboard.</li>
           <li>
             A kind of message never arrives (e.g. credit-card spends)? Change that automation's trigger to one plain word such as{" "}
             <code>Spent</code>, and check its two actions match the working one exactly, saving to the same file name.

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AppData, Category, Transaction, TxnSource } from "../../shared/types";
-import { emptyData, ingestMessages, readInboxFromUrl, splitInbox, type IngestEntry, type IngestResult } from "./lib/actions";
+import { appendLog, emptyData, ingestMessages, migrate, readInboxFromUrl, splitInbox, type IngestEntry, type IngestResult } from "./lib/actions";
 import { clearData, loadData, requestPersistence, saveData } from "./db";
 
 interface Store {
@@ -71,9 +71,28 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [commit],
   );
 
+  /** Imports what an iPhone Shortcut put in the link, and notes the hand-off itself in the diagnostics log. */
+  const handoff = useCallback(
+    (inbox: string, link: string) => {
+      const m = /(inbox64|add64|inbox|add)=([^&]*)/.exec(link);
+      const kind = m?.[1] ?? "link";
+      const rawLen = m?.[2]?.length ?? 0;
+      const entries = splitInbox(inbox);
+      const now = new Date();
+      const note =
+        inbox === "" && rawLen > 8
+          ? { outcome: "error" as const, reason: "couldn't read the link: in the Shortcut, set Base64 Encode → Line Breaks to None", text: `#${kind}= with ${rawLen} characters` }
+          : { outcome: "handoff" as const, text: `Shortcut opened the app (#${kind}=) with ${entries.length} message${entries.length === 1 ? "" : "s"}` };
+      commit(appendLog(ref.current, [{ at: now.toISOString(), source: "link", ...note }], now));
+      return ingest(entries, "shortcut");
+    },
+    [ingest, commit],
+  );
+
   const reloadFromDisk = useCallback(async () => {
     if (dirty.current) return;
-    const d = await loadData();
+    const raw = await loadData();
+    const d = raw ? migrate(raw) : null;
     if (d) {
       ref.current = d;
       setData(d);
@@ -84,7 +103,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const stored = (await loadData()) ?? emptyData();
+      const stored = migrate((await loadData()) ?? emptyData());
       if (cancelled) return;
       ref.current = stored;
       setData(stored);
@@ -92,7 +111,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (inbox !== null) {
         history.replaceState(null, "", location.pathname);
         if (stored.profile) {
-          const results = ingest(splitInbox(inbox), "shortcut");
+          const results = handoff(inbox, location.hash || location.search);
           setArrived(results);
           await flush();
         } else {
@@ -106,7 +125,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [ingest, flush]);
+  }, [handoff, flush]);
 
   // After onboarding, import messages that arrived before setup.
   useEffect(() => {
@@ -114,10 +133,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const held = sessionStorage.getItem("ee-pending-inbox");
     if (held) {
       sessionStorage.removeItem("ee-pending-inbox");
-      setArrived(ingest(splitInbox(held), "shortcut"));
+      setArrived(handoff(held, "#held"));
       void requestPersistence().then(setPersisted);
     }
-  }, [ready, data.profile, ingest]);
+  }, [ready, data.profile, handoff]);
 
   // A Shortcut can also open the page while it's already open: then only the hash changes.
   useEffect(() => {
@@ -130,11 +149,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         sessionStorage.setItem("ee-pending-inbox", inbox);
         return;
       }
-      setArrived(ingest(splitInbox(inbox), "shortcut"));
+      setArrived(handoff(inbox, location.hash));
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
-  }, [ready, ingest]);
+  }, [ready, handoff]);
 
   // Keep several open tabs (Safari opens one per Shortcut run) in sync.
   useEffect(() => {
@@ -167,7 +186,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     toastTimer.current = window.setTimeout(() => setToastMsg(null), 2800);
   }, []);
 
-  const replaceAll = useCallback((d: AppData) => commit(d), [commit]);
+  const replaceAll = useCallback((d: AppData) => commit(migrate(d)), [commit]);
   const clearArrived = useCallback(() => setArrived(null), []);
   const eraseAll = useCallback(async () => {
     dirty.current = false;

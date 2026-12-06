@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Transaction } from "../../../shared/types";
-import { addManual, ValidationError } from "../lib/actions";
+import { addManual, appendLog, ValidationError } from "../lib/actions";
 import { currencySymbol } from "../lib/format";
 import { useStore } from "../store";
 import { Modal } from "./Modal";
@@ -31,7 +31,9 @@ export function QuickAdd({ via: initialVia, onClose, onAdded }: { via?: string |
         const cardName = card ? cards.find((c) => c.key === card)?.name : null;
         const r = addManual(d, { amount: Number(amount), merchant, via: cardName ?? via, card, at: new Date(at).toISOString() });
         created = r.txn;
-        return r.data;
+        return appendLog(r.data, [
+          { at: new Date().toISOString(), source: "quick", outcome: "queued", text: `Added by you: ${r.txn.merchant}${r.txn.note ? ` (${r.txn.note})` : ""}`, amount: r.txn.amount, merchant: r.txn.merchant, card: r.txn.card ?? null },
+        ]);
       });
       if (created) onAdded(created);
     } catch (err) {

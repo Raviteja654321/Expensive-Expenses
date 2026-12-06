@@ -2153,3 +2153,82 @@ details[open] > summary::after {
   border-top: 1px solid var(--border);
 }
 
+/* diagnostics */
+.diag-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: 13px;
+}
+.diag-stats .bad {
+  color: var(--danger);
+}
+.diag-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.diag-list li + li {
+  border-top: 1px solid var(--border);
+}
+.diag-list button {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  background: var(--surface);
+  border: 0;
+  padding: 9px 12px;
+  text-align: left;
+  color: var(--text);
+}
+.diag-main {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.diag-sub {
+  display: block;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.diag-badge {
+  flex: none;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 999px;
+  padding: 2px 8px;
+  margin-top: 2px;
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.diag-badge.queued,
+.diag-badge.card-payment {
+  background: var(--good-soft);
+  color: var(--good);
+}
+.diag-badge.ignored,
+.diag-badge.duplicate {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.diag-badge.error {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.diag-text {
+  margin: 0;
+  padding: 8px 12px 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 12px;
+  color: var(--text-2);
+  background: var(--surface);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}

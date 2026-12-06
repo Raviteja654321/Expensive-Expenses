@@ -1,10 +1,11 @@
 import { useRef, useState } from "react";
 import type { AppData } from "../../../shared/types";
 import { useStore } from "../store";
-import { mergeBackup, splitInbox, validateBackup, ValidationError, type IngestResult } from "../lib/actions";
+import { appendLog, mergeBackup, splitInbox, validateBackup, ValidationError, type IngestResult } from "../lib/actions";
 import { money } from "../lib/format";
 import { sampleInbox } from "../lib/samples";
 import { IphoneSetup } from "../components/IphoneSetup";
+import { Diagnostics } from "../components/Diagnostics";
 import { importRows, previewCsv, type ImportPreview } from "../lib/importer";
 
 const CURRENCIES = ["INR", "USD", "EUR", "GBP", "AED", "SGD", "CAD", "AUD"];
@@ -86,7 +87,7 @@ function ImportCsv() {
     apply((d) => {
       const r = importRows(d, preview.rows);
       summary = { added: r.added, duplicates: r.duplicates, created: r.created, renamed: r.renamed };
-      return r.data;
+      return appendLog(r.data, [{ at: new Date().toISOString(), source: "import", outcome: "handoff", text: `Imported ${name}: ${r.added} added, ${r.duplicates} already here, ${preview.skipped} rows skipped` }]);
     });
     setDone(summary);
     setPreview(null);
@@ -281,6 +282,11 @@ export function SettingsPage({ onQueued }: { onQueued: () => void }) {
       <div className="card">
         <h2>💾 Backup & restore</h2>
         <Backup />
+      </div>
+
+      <div className="card">
+        <h2>🩺 Diagnostics</h2>
+        <Diagnostics />
       </div>
 
       <div className="card">
