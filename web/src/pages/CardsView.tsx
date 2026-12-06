@@ -219,10 +219,10 @@ export function CardsView({ fmt }: { fmt: (n: number) => string }) {
     return (
       <div className="card empty">
         <div className="big">💳</div>
-        <p>No cards yet.</p>
+        <p>No card spends found in your expenses yet.</p>
         <p className="small">
           Card spends are picked up automatically from SMS like “Spent Rs.899 On HDFC Bank Card 2942 At …”, and bill payments from “PAYMENT OF Rs. …
-          RECEIVED TOWARDS YOUR CREDIT CARD”.
+          RECEIVED TOWARDS YOUR CREDIT CARD”. Card SMS you already had are picked up too.
         </p>
       </div>
     );

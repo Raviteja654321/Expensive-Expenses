@@ -200,3 +200,37 @@ describe("making the bill payment tally", () => {
     expect(() => setCard(d, older, "NOPE 0000")).toThrow();
   });
 });
+
+import { backfillCards } from "../web/src/lib/actions";
+
+describe("card spends added before card tracking existed", () => {
+  it("are tagged on upgrade and the card appears; imports, quick adds and 'not a card' choices are left alone", () => {
+    let d = ingestMessages(
+      fresh(),
+      [
+        { text: sms("899", "PANTALOONS FASHION", "2026-12-05:20:38:35"), at: at(5, 20) },
+        { text: sms("642.84", "ZOMATO CYBS", "2026-12-05:21:37:12"), at: at(5, 21) },
+        { text: "Sent Rs.250.00 From HDFC Bank A/C *1234 To SWIGGY On 05/12/26 Ref 1", at: at(5, 16) },
+        { text: sms("238", "Swiggy Instamart", "2026-12-05:21:43:20"), at: at(5, 21) },
+      ],
+      "shortcut",
+      NOW,
+    ).data;
+    d = addManual(d, { amount: 100, merchant: "Credit card fee 2500", at: at(4, 10) }, NOW).data;
+    // Simulate data saved by the previous version: no cards, no card field on expenses
+    const old = { ...d, cards: undefined, transactions: d.transactions.map(({ card: _c, ...t }, i) => (i === 3 ? { ...t, card: null } : t)) };
+    const up = migrate(old);
+    expect(up.cards).toEqual([{ key: "HDFC 2942", bank: "HDFC", last4: "2942", name: "HDFC Bank Card ••2942" }]);
+    expect(up.transactions.map((t) => [t.merchant, t.card])).toEqual([
+      ["Pantaloons Fashion", "HDFC 2942"],
+      ["Zomato Cybs", "HDFC 2942"],
+      ["Swiggy", null], // UPI from the account
+      ["Swiggy Instamart", null], // you said "not a card spend"
+      ["Credit card fee 2500", undefined], // quick add: untouched
+    ]);
+    expect(cardCycles(up, "HDFC 2942").current.total).toBe(1541.84);
+    // running it again changes nothing
+    expect(backfillCards(up).tagged).toBe(0);
+    expect(migrate(up)).toBe(up);
+  });
+});

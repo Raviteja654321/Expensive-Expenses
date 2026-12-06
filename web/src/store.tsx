@@ -112,10 +112,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const stored = migrate((await loadData()) ?? emptyData());
+      const raw = (await loadData()) ?? emptyData();
+      const stored = migrate(raw);
       if (cancelled) return;
       ref.current = stored;
       setData(stored);
+      // Save upgrades straight away (e.g. card tags found in older SMS).
+      if (stored !== raw && stored.profile) {
+        dirty.current = true;
+        void flush();
+      }
       const inbox = readInboxFromUrl(location.hash, location.search);
       if (inbox !== null) {
         history.replaceState(null, "", location.pathname);

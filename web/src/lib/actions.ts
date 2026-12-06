@@ -516,7 +516,28 @@ export function toggleFriendSettled(data: AppData, id: string, name: string): Ap
   });
 }
 
-/** Brings older saved data up to date (e.g. the single "settled" flag becomes per-friend). */
+/**
+ * Tags bank-SMS expenses that were added before card tracking existed (card === undefined)
+ * with the card named in their SMS, registering the card. Imported rows, quick adds and
+ * expenses you've explicitly set to "not a card spend" (card === null) are left alone.
+ */
+export function backfillCards(data: AppData): { data: AppData; tagged: number } {
+  let next = data;
+  let tagged = 0;
+  const transactions = data.transactions.map((t) => {
+    if (t.card !== undefined || !["shortcut", "manual", "sample"].includes(t.source) || !t.raw) return t;
+    const p = parseSms(t.raw);
+    if (!p.card) return { ...t, card: null };
+    const r = ensureCard(next, p.card);
+    next = r.data;
+    tagged++;
+    return { ...t, card: r.key };
+  });
+  const changed = transactions.some((t, i) => t !== data.transactions[i]);
+  return { data: changed ? { ...next, transactions } : next, tagged };
+}
+
+/** Brings older saved data up to date: per-friend settlement, and card tags for older card SMS. */
 export function migrate(data: AppData): AppData {
   let changed = false;
   const transactions = data.transactions.map((t) => {
@@ -526,7 +547,8 @@ export function migrate(data: AppData): AppData {
     }
     return t;
   });
-  return changed ? { ...data, transactions } : data;
+  const settled = changed ? { ...data, transactions } : data;
+  return backfillCards(settled).data;
 }
 
 // ---------- categories ----------
