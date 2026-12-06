@@ -16,15 +16,16 @@ The app learns which category you use for each merchant and suggests it next tim
 |---|---|
 | **Home** | This month's total and change vs last month, today / last 7 days / daily average, budget meter, a pie chart of where the money went, top suggestions, recent expenses |
 | **Insights › Breakdown** | Pick any date range (this month, last month, last 30 days, last 3 months, this year, all time, or custom dates). A pie chart splits the spend by category; hover or tap a slice to see its amount, share and number of expenses. Also a colour-coded bar per category, and day-by-day or month-by-month stacked bars |
+| **Insights › Cards** | Each credit card found in your SMS, e.g. "HDFC Bank Card 2942". Shows what you've spent since the last bill payment (roughly the next bill), your share vs friends' part, the spends, whether the last payment tallies with what the app tracked, and earlier payments. Bill payments are read from the bank's "payment received" SMS or recorded by hand |
 | **Insights › Trends** | Daily spending and the last 6 months, stacked by category colour, plus average by weekday |
 | **Insights › Categories** | Your share per category with change vs last month and budget meters; tap one for its 6-month trend, top merchants and expenses |
 | **Insights › Calendar** | Spending heatmap for the month; tap a day to see what you bought |
 | **Insights › Merchants** | Where you spend most, how often, and your average spend there |
-| **Insights › Friends** | Who owes you what, with a share-able reminder and *Mark settled* |
+| **Insights › Friends** | Who owes you what, line by line, with a reminder listing every expense and their share, and *Mark settled*. Splits are settled per friend; in Activity each friend shows as a pill, green once they've paid you back |
 | **Insights › Tips** | Suggestions: monthly pace, budget alerts, big category changes, frequent merchants, likely subscriptions, weekend share, small purchases, no-spend days |
 | **Activity** | Search and filter every expense (type, category, month, all time) and edit any of them |
 | **Budgets** | Categories with monthly budgets, colours, emoji and order |
-| **Settings** | iPhone setup, paste from clipboard, sample data, **import from Notion or a spreadsheet (CSV)**, backup and restore, CSV export, theme (light, dark or auto) |
+| **Settings** | iPhone setup, paste from clipboard, sample data, **import from Notion or a spreadsheet (CSV)**, **diagnostics**, backup and restore, CSV export, theme (light, dark or auto) |
 | **＋ Add** (top right) | Type in a payment yourself, e.g. one made with GPay or PhonePe that your bank didn't text you about |
 
 ## How it gets your messages
@@ -43,6 +44,14 @@ No setup at all? Copy a bank SMS and tap **Paste from clipboard**.
 ### Payments without an SMS (GPay, PhonePe, UPI Lite, some SBI payments)
 
 iOS doesn't let a web page or Shortcut read GPay or PhonePe. Instead, an **App → Is Closed** automation for those apps opens `…#quick`, a short form for the amount and who you paid. If a bank SMS for the same payment arrives later (same amount, within 3 hours), the pop-up flags it and asks whether to skip it. Two SMS with the same amount are never flagged, because two ₹20 chais are both real.
+
+## When an expense doesn't show up
+
+**Settings → Diagnostics** keeps a log on the device: every message the app received (from the Shortcut, a paste, quick add or an import) and what happened to it, whether added, skipped (with the reason), a repeat, or a card payment. It also notes each Shortcut run, and any link it couldn't read. Entries are kept for 120 days, up to 1,000.
+
+- **Listed as skipped:** the reason is shown, e.g. "looks like an OTP".
+- **Not listed at all:** the iPhone never passed the SMS on. The guide suggests a second *Append to Text File* in each automation, writing to `expenses-log.txt`, which is never emptied. If the SMS isn't in that file either, iOS didn't run the automation for it, for example because it arrived before the trigger was created or changed.
+- **Share report** saves a text file with the user's name, app build, device and the whole log. A friend can send it to whoever is helping them. Nothing is uploaded anywhere.
 
 ## Importing from Notion or a spreadsheet
 
@@ -78,7 +87,7 @@ tests/             vitest suites
 
 ```bash
 npm install
-npm test           # 91 tests: parser, dates, import/review/backup, CSV import, quick add, ranges, insights
+npm test           # 123 tests: parser, dates, import/review/backup, CSV import, quick add, ranges, insights
 npm run dev        # http://localhost:5173
 npm run build      # static site in web/dist
 ```
