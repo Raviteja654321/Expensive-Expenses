@@ -37,16 +37,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const ref = useRef<AppData>(data);
-  const saveTimer = useRef<number | undefined>(undefined);
   const toastTimer = useRef<number | undefined>(undefined);
   const dirty = useRef(false);
 
-  const flush = useCallback(async () => {
-    window.clearTimeout(saveTimer.current);
-    if (!dirty.current) return;
+  const saving = useRef(false);
+
+  /**
+   * Writes the latest data right away. Saves never overlap: a change made while one is in flight is
+   * written straight after it, so closing Safari just after a tap doesn't lose that tap.
+   */
+  const flush = useCallback(async (): Promise<void> => {
+    if (!dirty.current || saving.current) return;
+    saving.current = true;
     dirty.current = false;
-    await saveData(ref.current);
-    channel?.postMessage("saved");
+    try {
+      await saveData(ref.current);
+      channel?.postMessage("saved");
+    } finally {
+      saving.current = false;
+      if (dirty.current) void flush();
+    }
   }, []);
 
   const commit = useCallback(
@@ -54,8 +64,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       ref.current = next;
       setData(next);
       dirty.current = true;
-      window.clearTimeout(saveTimer.current);
-      saveTimer.current = window.setTimeout(() => void flush(), 120);
+      void flush();
     },
     [flush],
   );
@@ -90,7 +99,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   const reloadFromDisk = useCallback(async () => {
-    if (dirty.current) return;
+    if (dirty.current || saving.current) return;
     const raw = await loadData();
     const d = raw ? migrate(raw) : null;
     if (d) {
@@ -190,7 +199,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const clearArrived = useCallback(() => setArrived(null), []);
   const eraseAll = useCallback(async () => {
     dirty.current = false;
-    window.clearTimeout(saveTimer.current);
     await clearData();
     ref.current = emptyData();
     setData(ref.current);
