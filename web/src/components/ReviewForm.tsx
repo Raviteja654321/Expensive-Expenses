@@ -4,6 +4,7 @@ import { clearDuplicate, deleteTxn, ignoreTxn, markDuplicate, reopenTxn, reviewT
 import { currencySymbol, money, round2, when } from "../lib/format";
 import { useStore } from "../store";
 import { CategoryPicker } from "./CategoryPicker";
+import { catsOf, PAY_METHODS } from "../lib/cats";
 
 type SplitMode = "equal" | "amount" | "percent";
 
@@ -44,7 +45,7 @@ export function ReviewForm({ txn, mode, suggested, onSaved, onIgnored, onSkip, o
 
   const [step, setStep] = useState<"who" | "details">(mode === "edit" ? "details" : "who");
   const [kind, setKind] = useState<TxnKind>(txn.kind ?? "personal");
-  const [categoryId, setCategoryId] = useState<string | null>(txn.category_id ?? suggested ?? null);
+  const [categoryIds, setCategoryIds] = useState<string[]>(catsOf(txn).length ? catsOf(txn) : suggested ? [suggested] : []);
   const [editingTop, setEditingTop] = useState(false);
   const [amountStr, setAmountStr] = useState(String(txn.amount));
   const [merchant, setMerchant] = useState(txn.merchant);
@@ -52,6 +53,7 @@ export function ReviewForm({ txn, mode, suggested, onSaved, onIgnored, onSkip, o
   const [note, setNote] = useState(txn.note ?? "");
   const [whenStr, setWhenStr] = useState(toLocalInput(txn.received_at));
   const [card, setCard] = useState<string | null>(txn.card ?? null);
+  const [paidWith, setPaidWith] = useState<string | null>(txn.paid_with ?? null);
 
   const [splitMode, setSplitMode] = useState<SplitMode>(txn.kind === "split" ? "amount" : "equal");
   const [peopleCount, setPeopleCount] = useState(2);
@@ -65,7 +67,7 @@ export function ReviewForm({ txn, mode, suggested, onSaved, onIgnored, onSkip, o
 
   // Suggestions for a later item can change after you add a category or categorize an earlier one.
   useEffect(() => {
-    if (mode === "review" && !txn.category_id) setCategoryId(suggested ?? null);
+    if (mode === "review" && !txn.category_id) setCategoryIds(suggested ? [suggested] : []);
   }, [suggested, mode, txn.category_id]);
 
   const amount = Number(amountStr);
@@ -119,12 +121,12 @@ export function ReviewForm({ txn, mode, suggested, onSaved, onIgnored, onSkip, o
   function save() {
     setError(null);
     if (!amountOk) return setError("Enter a valid amount.");
-    if (kind === "personal" && !categoryId) return setError("Pick a category.");
+    if (kind === "personal" && !categoryIds.length) return setError("Pick a category.");
     if (kind === "split" && myShare == null) return setError("Enter your share (between 0 and the full amount).");
     const splitWith = names.concat(nameInput.trim() ? [nameInput.trim()] : []);
     const body: ReviewInput = {
       kind,
-      category_id: categoryId,
+      category_ids: categoryIds,
       amount: round2(amount),
       merchant: merchant.trim() || txn.merchant,
       my_share: kind === "split" ? myShare : null,
@@ -132,6 +134,7 @@ export function ReviewForm({ txn, mode, suggested, onSaved, onIgnored, onSkip, o
       note: note.trim() || null,
       // Only an actual change of card counts as your choice (so automatic tagging can still fill it in).
       ...(card !== (txn.card ?? null) ? { card } : {}),
+      ...(paidWith !== (txn.paid_with ?? null) ? { paid_with: paidWith } : {}),
       ...(whenStr !== toLocalInput(txn.received_at) && whenStr ? { received_at: new Date(whenStr).toISOString() } : {}),
     };
     setBusy(true);
@@ -200,29 +203,50 @@ export function ReviewForm({ txn, mode, suggested, onSaved, onIgnored, onSkip, o
               <label className="field" htmlFor="w">Date &amp; time</label>
               <input id="w" className="input" type="datetime-local" value={whenStr} onChange={(e) => setWhenStr(e.target.value)} />
             </div>
-            {cards.length > 0 && (
-              <div>
-                <label className="field" htmlFor="c">Paid with card</label>
-                <select id="c" className="input" value={card ?? ""} onChange={(e) => setCard(e.target.value || null)}>
-                  <option value="">Not a card spend</option>
-                  {cards.map((c) => (
-                    <option key={c.key} value={c.key}>{c.name}</option>
-                  ))}
-                </select>
-              </div>
-            )}
+            <div>
+              <label className="field" htmlFor="c">Paid with</label>
+              <select
+                id="c"
+                className="input"
+                value={card ? `card:${card}` : paidWith ? `via:${paidWith}` : ""}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (v.startsWith("card:")) {
+                    setCard(v.slice(5));
+                    setPaidWith(null);
+                  } else {
+                    setCard(null);
+                    setPaidWith(v.startsWith("via:") ? v.slice(4) : null);
+                  }
+                }}
+              >
+                <option value="">Not set</option>
+                {cards.map((c) => (
+                  <option key={c.key} value={`card:${c.key}`}>💳 {c.name}</option>
+                ))}
+                {PAY_METHODS.map((m) => (
+                  <option key={m} value={`via:${m}`}>{m}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="field" htmlFor="n">Note</label>
+              <input id="n" className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Goa trip dinner" maxLength={300} />
+            </div>
             <button className="btn sm" onClick={() => setEditingTop(false)}>Done</button>
           </div>
         ) : (
           <>
             <div className="merchant">{merchant}</div>
             <div className="amount tnum">{amountOk ? money(amount, cur) : "—"}</div>
+            {note.trim() && <div className="hero-note">{note.trim()}</div>}
             <div className="meta">
               {when(whenStr ? new Date(whenStr).toISOString() : txn.received_at)}
               {card && <span className="card-badge">💳 {cards.find((c) => c.key === card)?.name.replace(/^.*Card /, "") ?? card}</span>}
+              {!card && paidWith && <span className="card-badge">{paidWith}</span>}
             </div>
             <div className="row" style={{ justifyContent: "center", gap: 16, marginTop: 6 }}>
-              <button className="linkbtn small" onClick={() => setEditingTop(true)}>Edit amount, place or date</button>
+              <button className="linkbtn small" onClick={() => setEditingTop(true)}>Edit details</button>
               <button className="linkbtn small" onClick={() => setShowRaw((v) => !v)}>{showRaw ? "Hide message" : "Show message"}</button>
             </div>
           </>
@@ -386,14 +410,12 @@ export function ReviewForm({ txn, mode, suggested, onSaved, onIgnored, onSkip, o
           )}
 
           <div>
-            <div className="question">{kind === "split" ? "Category for your share" : "Which category?"}</div>
-            <CategoryPicker value={categoryId} suggested={suggested} onChange={setCategoryId} />
+            <div className="question">{kind === "split" ? "Categories for your share" : "Which categories?"}</div>
+            <p className="small muted" style={{ margin: "-6px 0 10px" }}>
+              Pick one or more{categoryIds.length > 1 ? `: the amount is shared equally between these ${categoryIds.length} in your totals` : ""}.
+            </p>
+            <CategoryPicker value={categoryIds} suggested={suggested} onChange={setCategoryIds} />
           </div>
-
-          <details>
-            <summary className="small muted">Add a note</summary>
-            <input className="input" style={{ marginTop: 8 }} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Goa trip dinner" maxLength={300} />
-          </details>
 
           {error && <div className="error">{error}</div>}
 

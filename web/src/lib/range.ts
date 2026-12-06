@@ -1,6 +1,6 @@
 import type { Category, Transaction } from "../../../shared/types";
 import { round2 } from "./format";
-import { spendOf } from "./stats";
+import { categoryParts, spendOf } from "./stats";
 
 export type Preset = "this-month" | "last-month" | "last-30" | "last-90" | "this-year" | "all" | "custom";
 
@@ -82,8 +82,7 @@ export function categoryBuckets(list: Transaction[], categories: Category[], r: 
   const catById = new Map(categories.map((c) => [c.id, c]));
   const totals = new Map<string, number>();
   for (const t of items) {
-    const k = t.category_id && catById.has(t.category_id) ? t.category_id : "none";
-    totals.set(k, (totals.get(k) ?? 0) + spendOf(t));
+    for (const [k, v] of categoryParts(t, catById)) totals.set(k, (totals.get(k) ?? 0) + v);
   }
   const top = new Set([...totals.entries()].sort((a, b) => b[1] - a[1]).slice(0, maxCats).map(([k]) => k));
   const from = parseYmd(r.from);
@@ -124,9 +123,10 @@ export function categoryBuckets(list: Transaction[], categories: Category[], r: 
     for (const t of items) {
       const at = Date.parse(t.received_at);
       if (at < b.start || at >= b.end) continue;
-      const raw = t.category_id && catById.has(t.category_id) ? t.category_id : "none";
-      const k = top.has(raw) ? raw : "other";
-      seg.set(k, (seg.get(k) ?? 0) + spendOf(t));
+      for (const [raw, v] of categoryParts(t, catById)) {
+        const k = top.has(raw) ? raw : "other";
+        seg.set(k, (seg.get(k) ?? 0) + v);
+      }
     }
     const segments = [...seg.entries()]
       .map(([k, v]) => {

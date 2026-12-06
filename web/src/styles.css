@@ -2058,8 +2058,9 @@ details[open] > summary::after {
   line-height: 1.4;
 }
 .friend-pill.unpaid {
-  background: var(--primary);
-  color: var(--on-primary);
+  background: var(--surface);
+  color: var(--text-3);
+  box-shadow: inset 0 0 0 1px var(--text-3);
 }
 .friend-pill.paid {
   background: var(--good-soft);
@@ -2276,5 +2277,21 @@ details[open] > summary::after {
 .match-list input {
   width: 20px;
   height: 20px;
+  flex: none;
+}
+
+/* note shown right under the amount */
+.txn-hero .hero-note {
+  font-size: 15px;
+  color: var(--text);
+  margin: 2px 0 6px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.chips-label {
+  align-self: center;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--text-3);
   flex: none;
 }

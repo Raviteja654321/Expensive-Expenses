@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { useStore } from "../store";
 import { money, monthKey } from "../lib/format";
-import { inMonth, spendOf } from "../lib/stats";
+import { inCategory, inMonth, spendOf } from "../lib/stats";
+import { catsOf, PAY_METHODS } from "../lib/cats";
 import { reopenTxn } from "../lib/actions";
 import { MonthSwitch } from "../components/MonthSwitch";
 import { TxnList } from "../components/TxnList";
@@ -15,6 +16,8 @@ export function Activity({ onReview }: { onReview: () => void }) {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [cat, setCat] = useState<string>("");
+  const [pay, setPay] = useState<string>("");
+  const byId = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
 
   const items = useMemo(() => {
     const query = q.trim().toLowerCase();
@@ -22,7 +25,8 @@ export function Activity({ onReview }: { onReview: () => void }) {
     return data.transactions
       .filter((t) => (filter === "ignored" ? t.status === "ignored" : t.status === "done"))
       .filter((t) => filter === "all" || filter === "ignored" || t.kind === filter)
-      .filter((t) => !cat || (cat === "none" ? !t.category_id : t.category_id === cat))
+      .filter((t) => !cat || inCategory(t, cat, byId))
+      .filter((t) => !pay || (pay === "card" ? !!t.card : t.paid_with === pay))
       .filter((t) => allTime || inMonth(t, month))
       .filter(
         (t) =>
@@ -30,10 +34,16 @@ export function Activity({ onReview }: { onReview: () => void }) {
           t.merchant.toLowerCase().includes(query) ||
           (t.note ?? "").toLowerCase().includes(query) ||
           (t.split_with ?? "").toLowerCase().includes(query) ||
-          (t.category_id ? (catNames.get(t.category_id) ?? "") : "uncategorized").includes(query),
+          (catsOf(t).length ? catsOf(t).map((id) => catNames.get(id) ?? "").join(" ") : "uncategorized").includes(query) ||
+          (t.paid_with ?? "").toLowerCase().includes(query),
       )
       .sort((a, b) => b.received_at.localeCompare(a.received_at));
-  }, [data.transactions, categories, q, filter, cat, month, allTime]);
+  }, [data.transactions, categories, q, filter, cat, pay, month, allTime, byId]);
+  // Payment methods in use, plus Card / GPay / PhonePe always offered.
+  const payOptions = useMemo(() => {
+    const used = new Set(data.transactions.map((t) => t.paid_with).filter((x): x is string => !!x));
+    return ["GPay", "PhonePe", ...PAY_METHODS.filter((m) => m !== "GPay" && m !== "PhonePe" && used.has(m))];
+  }, [data.transactions]);
 
   const total = items.reduce((s, t) => s + spendOf(t), 0);
   const currency = items[0]?.currency ?? data.profile?.currency ?? "INR";
@@ -68,6 +78,14 @@ export function Activity({ onReview }: { onReview: () => void }) {
           ))}
           <option value="none">Uncategorized</option>
         </select>
+      </div>
+      <div className="chips scroll" role="group" aria-label="Paid with">
+        <span className="chips-label">Paid with</span>
+        {[{ key: "card", label: "💳 Card" }, ...payOptions.map((m) => ({ key: m, label: m }))].map((o) => (
+          <button key={o.key} className="chip sm" aria-pressed={pay === o.key} onClick={() => setPay(pay === o.key ? "" : o.key)}>
+            {o.label}
+          </button>
+        ))}
       </div>
       {filter !== "ignored" && items.length > 0 && (
         <p className="small muted tnum" style={{ margin: "4px 2px 0" }}>

@@ -2,7 +2,8 @@ import { useState } from "react";
 import { addCategory, ValidationError } from "../lib/actions";
 import { useStore } from "../store";
 
-export function CategoryPicker({ value, suggested, onChange }: { value: string | null; suggested?: string | null; onChange: (id: string | null) => void }) {
+/** Multi-select: tap to add or remove; the first picked is the main category. */
+export function CategoryPicker({ value, suggested, onChange }: { value: string[]; suggested?: string | null; onChange: (ids: string[]) => void }) {
   const { categories, apply, toast } = useStore();
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
@@ -17,7 +18,7 @@ export function CategoryPicker({ value, suggested, onChange }: { value: string |
         created = r.category.id;
         return r.data;
       });
-      onChange(created);
+      onChange([...value, created]);
       setAdding(false);
       setName("");
       setEmoji("🏷️");
@@ -35,8 +36,8 @@ export function CategoryPicker({ value, suggested, onChange }: { value: string |
             key={c.id}
             type="button"
             className={`chip${c.id === suggested ? " suggested" : ""}`}
-            aria-pressed={value === c.id}
-            onClick={() => onChange(value === c.id ? null : c.id)}
+            aria-pressed={value.includes(c.id)}
+            onClick={() => onChange(value.includes(c.id) ? value.filter((x) => x !== c.id) : [...value, c.id])}
             title={c.id === suggested ? "Suggested" : undefined}
           >
             <span className="dot" style={{ background: `var(--c-${c.color})` }} aria-hidden />

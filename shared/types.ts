@@ -47,6 +47,10 @@ export interface Transaction {
   card?: string | null;
   /** True once you've set the card yourself; automatic tagging then leaves it alone. */
   card_set_by_user?: boolean;
+  /** How it was paid when not a card: "GPay", "PhonePe", "Paytm", "Cash", "Friends", "Splitwise"… */
+  paid_with?: string | null;
+  /** All categories (first = main one, kept in category_id). The amount is shared equally between them in totals. */
+  category_ids?: string[];
   /** Set when this looks like the same payment as another transaction (e.g. a quick add and its later bank SMS). */
   dup_of?: string | null;
 }
@@ -107,7 +111,7 @@ export interface AppData {
 
 export interface ReviewInput {
   kind: TxnKind;
-  category_id: string | null;
+  category_id?: string | null;
   amount?: number;
   merchant?: string;
   my_share?: number | null;
@@ -117,4 +121,8 @@ export interface ReviewInput {
   received_at?: string;
   /** Card it was paid with; null = not a card spend; undefined = keep as is. */
   card?: string | null;
+  /** Several categories (first = main). When given, it overrides category_id. */
+  category_ids?: string[];
+  /** Payment method; undefined = keep as is. */
+  paid_with?: string | null;
 }

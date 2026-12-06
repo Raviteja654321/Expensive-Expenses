@@ -5,6 +5,7 @@ import { appendLog, mergeBackup, splitInbox, validateBackup, ValidationError, ty
 import { money } from "../lib/format";
 import { sampleInbox } from "../lib/samples";
 import { IphoneSetup } from "../components/IphoneSetup";
+import { catsOf } from "../lib/cats";
 import { Diagnostics } from "../components/Diagnostics";
 import { importRows, previewCsv, type ImportPreview } from "../lib/importer";
 
@@ -217,7 +218,7 @@ function exportCsv(data: AppData) {
   const rows = data.transactions
     .filter((t) => t.status === "done")
     .sort((a, b) => a.received_at.localeCompare(b.received_at))
-    .map((t) => [t.received_at, t.merchant, t.amount, t.currency, t.kind, t.category_id ? cats.get(t.category_id) : "", t.my_share, t.split_with, (t.settled_by ?? []).join(" "), t.card ?? "", t.note].map(cell).join(","));
+    .map((t) => [t.received_at, t.merchant, t.amount, t.currency, t.kind, catsOf(t).map((id) => cats.get(id)).filter(Boolean).join(" + "), t.my_share, t.split_with, (t.settled_by ?? []).join(" "), t.card ?? "", t.note].map(cell).join(","));
   const csv = ["date,merchant,amount,currency,type,category,my_share,split_with,paid_back,card,note", ...rows].join("\n");
   const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
   const a = document.createElement("a");

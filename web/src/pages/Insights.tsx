@@ -5,7 +5,7 @@ import { money, moneyShort, monthKey, monthLabel, round2 } from "../lib/format";
 import { buildInsights, type Insight } from "../lib/insights";
 import {
   byCategory, byMerchant, dailyTotals, expenses, friendBalances, inMonth, monthBounds, monthTotals, previousMonthKey, sum,
-  reminderText, weekdayAverages, type CatTotal, type FriendBalance,
+  inCategory, reminderText, weekdayAverages, type CatTotal, type FriendBalance,
 } from "../lib/stats";
 import { settleFriend } from "../lib/actions";
 import { categoryBuckets, inRange, parseYmd, presetRange, rangeDays, type DateRange } from "../lib/range";
@@ -97,9 +97,10 @@ function Breakdown({ list, fmt }: { list: Transaction[]; fmt: (n: number) => str
   const [open, setOpen] = useState<string | null>(null);
   const [openBar, setOpenBar] = useState<string | null>(null);
   const items = useMemo(() => inRange(list, range), [list, range]);
+  const catById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const itemsFor = (id: string) =>
     items
-      .filter((t) => (id === "none" ? !t.category_id || !categories.some((c) => c.id === t.category_id) : t.category_id === id))
+      .filter((t) => inCategory(t, id, catById))
       .sort((a, b) => b.received_at.localeCompare(a.received_at));
   const total = sum(items);
   const cats = byCategory(items, categories);
@@ -342,7 +343,9 @@ function CategoriesView({ list, month, monthList, fmt, currency }: { list: Trans
 }
 
 function CategoryDetail({ cat, list, month, fmt, currency }: { cat: CatTotal; list: Transaction[]; month: string; fmt: (n: number) => string; currency: string }) {
-  const mine = list.filter((t) => (cat.id === "none" ? !t.category_id : t.category_id === cat.id));
+  const { categories } = useStore();
+  const byId = new Map(categories.map((c) => [c.id, c]));
+  const mine = list.filter((t) => inCategory(t, cat.id, byId));
   const months = monthTotals(mine, month, 6);
   const monthItems = mine.filter((t) => inMonth(t, month)).sort((a, b) => b.received_at.localeCompare(a.received_at));
   const merchants = byMerchant(monthItems).slice(0, 5);

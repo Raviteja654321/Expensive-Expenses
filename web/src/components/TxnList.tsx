@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { Transaction } from "../../../shared/types";
 import { dayLabel, money } from "../lib/format";
+import { catsOf } from "../lib/cats";
 import { useStore } from "../store";
 import { Modal } from "./Modal";
 import { ReviewForm } from "./ReviewForm";
@@ -100,7 +101,8 @@ export function TxnList({ items, empty, compact = false }: { items: Transaction[
           <div className="day-head">{dayLabel(g.items[0].received_at)}</div>
           <div className="txn-list">
             {g.items.map((t) => {
-              const c = t.category_id ? catById.get(t.category_id) : undefined;
+              const cs = catsOf(t).map((id) => catById.get(id)).filter((x): x is NonNullable<typeof x> => !!x);
+              const c = cs[0];
               return (
                 <button key={t.id} className="txn-row" onClick={() => setEditing(t)}>
                   <span className="avatar" style={{ background: c ? `color-mix(in srgb, var(--c-${c.color}) 18%, var(--surface))` : undefined }} aria-hidden>
@@ -109,8 +111,9 @@ export function TxnList({ items, empty, compact = false }: { items: Transaction[
                   <span className="grow">
                     <div className="title">{t.merchant}</div>
                     <div className="sub">
-                      {c?.name ?? "Uncategorized"}
+                      {cs.length ? cs.map((x) => x.name).join(" + ") : "Uncategorized"}
                       {t.card && <span className="pill card">💳 {t.card.replace(/^.* /, "••")}</span>}
+                      {!t.card && t.paid_with && <span className="pill card">{t.paid_with}</span>}
                       {t.kind === "split" && <FriendPills t={t} />}
                     </div>
                   </span>

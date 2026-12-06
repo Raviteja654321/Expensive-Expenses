@@ -5,7 +5,7 @@ import { currencySymbol } from "../lib/format";
 import { useStore } from "../store";
 import { Modal } from "./Modal";
 
-const VIA = ["GPay", "PhonePe", "Paytm", "Card", "Cash"];
+const VIA = ["GPay", "PhonePe", "Paytm", "Card", "Cash", "Friends", "Splitwise"];
 
 function localInputValue(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");

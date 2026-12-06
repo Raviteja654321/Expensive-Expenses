@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Card } from "../../../shared/types";
 import { useStore } from "../store";
-import { addCardPayment, deleteCardPayment, setCard, ValidationError } from "../lib/actions";
+import { addCardPayment, deleteCardPayment, removeCard, setCard, ValidationError } from "../lib/actions";
 import { cardCycles, tallies, type CardCycle } from "../lib/cards";
 import { TxnList } from "../components/TxnList";
 import { Modal } from "../components/Modal";
@@ -205,7 +205,20 @@ function CardPanel({ card, fmt }: { card: Card; fmt: (n: number) => string }) {
             </div>
           </div>
         ) : (
-          <button className="btn sm" onClick={() => setPaying(true)}>＋ Record a payment</button>
+          <div className="spread">
+            <button className="btn sm" onClick={() => setPaying(true)}>＋ Record a payment</button>
+            <button
+              className="linkbtn small"
+              style={{ color: "var(--danger)" }}
+              onClick={() => {
+                if (!confirm(`Remove ${card.name}? Its expenses stay, they just won't be on a card.`)) return;
+                apply((d) => removeCard(d, card.key));
+                toast(`Removed ${card.name}`);
+              }}
+            >
+              Remove this card
+            </button>
+          </div>
         )}
       </div>
     </div>

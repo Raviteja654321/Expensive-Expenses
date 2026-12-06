@@ -1,5 +1,6 @@
 import type { Category, Transaction } from "../../../shared/types";
 import { monthKey, round2 } from "./format";
+import { catsOf } from "./cats";
 
 /** What an expense cost *you*: your share for splits, the full amount otherwise. */
 export const spendOf = (t: Transaction) => t.my_share ?? t.amount;
@@ -54,13 +55,30 @@ export function byCategory(list: Transaction[], categories: Category[]): CatTota
   const map = new Map<string, CatTotal>();
   const byId = new Map(categories.map((c) => [c.id, c]));
   for (const t of list) {
-    const id = t.category_id && byId.has(t.category_id) ? t.category_id : "none";
-    const cur = map.get(id) ?? { id, category: byId.get(id), total: 0, count: 0 };
-    cur.total = round2(cur.total + spendOf(t));
-    cur.count += 1;
-    map.set(id, cur);
+    // An expense in several categories is shared equally between them, so totals still add up.
+    const parts = categoryParts(t, byId);
+    for (const [id, amount] of parts) {
+      const cur = map.get(id) ?? { id, category: byId.get(id), total: 0, count: 0 };
+      cur.total = round2(cur.total + amount);
+      cur.count += 1;
+      map.set(id, cur);
+    }
   }
   return [...map.values()].filter((c) => c.total > 0).sort((a, b) => b.total - a.total);
+}
+
+/** [categoryId | "none", amount] pairs for one expense: your spend divided equally across its categories. */
+export function categoryParts(t: Transaction, byId: Map<string, Category>): [string, number][] {
+  const ids = catsOf(t).filter((id) => byId.has(id));
+  if (!ids.length) return [["none", spendOf(t)]];
+  const each = spendOf(t) / ids.length;
+  return ids.map((id) => [id, each]);
+}
+
+/** Whether an expense belongs to a category ("none" = uncategorized). */
+export function inCategory(t: Transaction, id: string, byId: Map<string, Category>): boolean {
+  const ids = catsOf(t).filter((x) => byId.has(x));
+  return id === "none" ? ids.length === 0 : ids.includes(id);
 }
 
 export function byMerchant(list: Transaction[]): { merchant: string; total: number; count: number }[] {

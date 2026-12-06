@@ -140,7 +140,7 @@ import { addManual, clearDuplicate, findDuplicate, markDuplicate } from "../web/
 describe("quick add (GPay / PhonePe) and duplicates", () => {
   it("adds a pending expense typed in by hand", () => {
     const { data, txn } = addManual(fresh(), { amount: 120, merchant: "Chai Point", via: "PhonePe" }, NOW);
-    expect([txn.status, txn.source, txn.amount, txn.merchant, txn.note]).toEqual(["pending", "quick", 120, "Chai Point", "Paid with PhonePe"]);
+    expect([txn.status, txn.source, txn.amount, txn.merchant, txn.paid_with, txn.note]).toEqual(["pending", "quick", 120, "Chai Point", "PhonePe", null]);
     expect(data.transactions).toHaveLength(1);
     expect(() => addManual(fresh(), { amount: 0, merchant: "x" })).toThrow();
   });

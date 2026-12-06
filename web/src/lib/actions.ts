@@ -6,6 +6,7 @@ import { DEFAULT_CATEGORIES, merchantKey, suggestCategoryName } from "../../../s
 import { cardKey, extractDate, parseCardPayment, parseSms, splitMessages, type CardRef } from "../../../shared/parser";
 import type { AppData, Card, CardPayment, Category, ColorKey, LogEntry, Profile, ReviewInput, Transaction, TxnSource } from "../../../shared/types";
 import { round2 } from "./format";
+import { catsOf, PAY_METHODS } from "./cats";
 
 const g = globalThis as { crypto?: { randomUUID?: () => string } };
 export const uid = () => g.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
@@ -87,6 +88,16 @@ export function addCardPayment(data: AppData, input: { card: string; amount: num
 }
 
 export const deleteCardPayment = (data: AppData, id: string): AppData => ({ ...data, card_payments: (data.card_payments ?? []).filter((p) => p.id !== id) });
+
+/** Removes a card, its payments, and the card tag from its expenses (they stay as normal expenses). */
+export function removeCard(data: AppData, key: string): AppData {
+  return {
+    ...data,
+    cards: (data.cards ?? []).filter((c) => c.key !== key),
+    card_payments: (data.card_payments ?? []).filter((p) => p.card !== key),
+    transactions: data.transactions.map((t) => (t.card === key ? { ...t, card: null, card_set_by_user: true } : t)),
+  };
+}
 
 /** Puts expenses on a card (or takes them off with null), e.g. older spends imported without card info. */
 export function setCard(data: AppData, ids: string[], card: string | null): AppData {
@@ -300,7 +311,8 @@ export function ingestMessages(
     hashes.add(hash);
     if (fp) prints.add(fp);
     let card: string | null = null;
-    if (parsed.card) {
+    // Sample messages are for trying the app: they never create a card.
+    if (parsed.card && source !== "sample") {
       const r = ensureCard(next, parsed.card);
       next = r.data;
       card = r.key;
@@ -385,8 +397,9 @@ export function addManual(
     category_id: null,
     my_share: null,
     split_with: null,
-    note: via ? `Paid with ${via}` : null,
+    note: null,
     card: input.card && (data.cards ?? []).some((c) => c.key === input.card) ? input.card : null,
+    paid_with: input.card ? null : (PAY_METHODS as readonly string[]).includes(via ?? "") ? via : null,
     source: "quick",
     created_at: now.toISOString(),
     reviewed_at: null,
@@ -431,7 +444,8 @@ export function reviewTxn(data: AppData, id: string, input: ReviewInput, now = n
   if (!txn) throw new ValidationError("That transaction no longer exists.");
   const amount = input.amount != null ? Number(input.amount) : txn.amount;
   if (!Number.isFinite(amount) || amount <= 0) throw new ValidationError("The amount must be more than zero.");
-  if (input.category_id && !data.categories.some((c) => c.id === input.category_id)) throw new ValidationError("That category no longer exists.");
+  const catIds = [...new Set(input.category_ids ?? (input.category_id ? [input.category_id] : []))];
+  if (catIds.some((id) => !data.categories.some((c) => c.id === id))) throw new ValidationError("That category no longer exists.");
   let myShare = amount;
   let splitWith: string | null = null;
   if (input.kind === "split") {
@@ -455,7 +469,8 @@ export function reviewTxn(data: AppData, id: string, input: ReviewInput, now = n
       ...t,
       status: "done",
       kind: input.kind,
-      category_id: input.category_id ?? null,
+      category_id: catIds[0] ?? null,
+      category_ids: catIds,
       amount: round2(amount),
       merchant,
       received_at,
@@ -464,12 +479,13 @@ export function reviewTxn(data: AppData, id: string, input: ReviewInput, now = n
       note: input.note === undefined ? t.note : input.note?.trim().slice(0, 300) || null,
       reviewed_at: now.toISOString(),
       ...(input.card !== undefined && input.card !== (t.card ?? null) ? { card: input.card, card_set_by_user: true } : {}),
+      ...(input.paid_with !== undefined ? { paid_with: input.paid_with } : {}),
       settled_by,
       settled: names.length > 0 && names.every((n) => settled_by.includes(n)),
     };
   });
   const key = merchantKey(merchant);
-  if (input.category_id && key) next = { ...next, rules: { ...next.rules, [key]: input.category_id } };
+  if (catIds[0] && key) next = { ...next, rules: { ...next.rules, [key]: catIds[0] } };
   return next;
 }
 
@@ -526,7 +542,7 @@ export function backfillCards(data: AppData): { data: AppData; tagged: number } 
   let next = data;
   let tagged = 0;
   const transactions = data.transactions.map((t) => {
-    if (t.card || t.card_set_by_user || !["shortcut", "manual", "sample"].includes(t.source) || !t.raw) return t;
+    if (t.card || t.card_set_by_user || !["shortcut", "manual"].includes(t.source) || !t.raw) return t;
     const p = parseSms(t.raw);
     if (!p.card) return t;
     const r = ensureCard(next, p.card);
@@ -548,8 +564,34 @@ export function migrate(data: AppData): AppData {
     }
     return t;
   });
-  const settled = changed ? { ...data, transactions } : data;
-  return backfillCards(settled).data;
+  let next = changed ? { ...data, transactions } : data;
+
+  // Cards that only ever came from sample messages (e.g. "ICICI Bank Card XX1234") aren't real: remove them.
+  for (const c of next.cards ?? []) {
+    const tagged = next.transactions.filter((t) => t.card === c.key);
+    const hasPayments = (next.card_payments ?? []).some((p) => p.card === c.key);
+    if (!hasPayments && tagged.length > 0 && tagged.every((t) => t.source === "sample")) {
+      next = {
+        ...next,
+        cards: (next.cards ?? []).filter((x) => x.key !== c.key),
+        transactions: next.transactions.map((t) => (t.card === c.key ? { ...t, card: null } : t)),
+      };
+    }
+  }
+
+  // Quick adds from before "paid with" existed kept it only in the note ("Paid with PhonePe").
+  if (next.transactions.some((t) => t.paid_with === undefined && t.source === "quick" && /^Paid with /.test(t.note ?? ""))) {
+    next = {
+      ...next,
+      transactions: next.transactions.map((t) => {
+        if (t.paid_with !== undefined || t.source !== "quick") return t;
+        const m = /^Paid with (\S+)$/.exec(t.note ?? "");
+        // that note was written automatically, so it moves into the field
+        return m && (PAY_METHODS as readonly string[]).includes(m[1]) ? { ...t, paid_with: m[1], note: null } : t;
+      }),
+    };
+  }
+  return backfillCards(next).data;
 }
 
 // ---------- categories ----------
@@ -590,7 +632,12 @@ export function deleteCategory(data: AppData, id: string): AppData {
     ...data,
     rules,
     categories: data.categories.filter((c) => c.id !== id),
-    transactions: data.transactions.map((t) => (t.category_id === id ? { ...t, category_id: null } : t)),
+    transactions: data.transactions.map((t) => {
+      const ids = catsOf(t);
+      if (!ids.includes(id)) return t;
+      const rest = ids.filter((x) => x !== id);
+      return { ...t, category_ids: rest, category_id: rest[0] ?? null };
+    }),
   };
 }
 
@@ -637,7 +684,10 @@ export function mergeBackup(current: AppData, backup: AppData): { data: AppData;
   const hashes = new Set(current.transactions.map((t) => t.hash));
   const incoming = backup.transactions
     .filter((t) => !hashes.has(t.hash))
-    .map((t) => ({ ...t, category_id: t.category_id ? (idMap.get(t.category_id) ?? null) : null }));
+    .map((t) => {
+      const ids = catsOf(t).map((id) => idMap.get(id)).filter((x): x is string => !!x);
+      return { ...t, category_id: ids[0] ?? null, category_ids: ids };
+    });
   const rules = { ...Object.fromEntries(Object.entries(backup.rules).map(([k, v]) => [k, idMap.get(v) ?? v])), ...current.rules };
   const cardKeys = new Set((current.cards ?? []).map((c) => c.key));
   const payHashes = new Set((current.card_payments ?? []).map((p) => p.hash));
