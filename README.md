@@ -23,7 +23,7 @@ The app learns which category you use for each merchant and suggests it next tim
 | **Insights › Merchants** | Where you spend most, how often, and your average spend there |
 | **Insights › Friends** | Who owes you what, line by line, with a reminder listing every expense and their share, and *Mark settled*. Splits are settled per friend; in Activity each friend shows as a pill, green once they've paid you back |
 | **Insights › Tips** | Suggestions: monthly pace, budget alerts, big category changes, frequent merchants, likely subscriptions, weekend share, small purchases, no-spend days |
-| **Activity** | Search and filter every expense (type, category, month, all time) and edit any of them |
+| **Activity** | Search and filter every expense by type, category, month or all time, and by what it was paid with (card, GPay, PhonePe, Friends, Splitwise…). Edit any of them, including date, note and payment method. An expense can have several categories; totals share its amount equally between them |
 | **Budgets** | Categories with monthly budgets, colours, emoji and order |
 | **Settings** | iPhone setup, paste from clipboard, sample data, **import from Notion or a spreadsheet (CSV)**, **diagnostics**, backup and restore, CSV export, theme (light, dark or auto) |
 | **＋ Add** (top right) | Type in a payment yourself, e.g. one made with GPay or PhonePe that your bank didn't text you about |
@@ -87,7 +87,7 @@ tests/             vitest suites
 
 ```bash
 npm install
-npm test           # 123 tests: parser, dates, import/review/backup, CSV import, quick add, ranges, insights
+npm test           # 134 tests: parser, dates, import/review/backup, CSV import, quick add, ranges, insights
 npm run dev        # http://localhost:5173
 npm run build      # static site in web/dist
 ```
