@@ -88,6 +88,13 @@ export function addCardPayment(data: AppData, input: { card: string; amount: num
 
 export const deleteCardPayment = (data: AppData, id: string): AppData => ({ ...data, card_payments: (data.card_payments ?? []).filter((p) => p.id !== id) });
 
+/** Puts expenses on a card (or takes them off with null), e.g. older spends imported without card info. */
+export function setCard(data: AppData, ids: string[], card: string | null): AppData {
+  if (card && !(data.cards ?? []).some((c) => c.key === card)) throw new ValidationError("Unknown card.");
+  const set = new Set(ids);
+  return { ...data, transactions: data.transactions.map((t) => (set.has(t.id) ? { ...t, card } : t)) };
+}
+
 const ISO_PREFIX_RE = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2}))\s*/;
 
 const MONTH_NAMES = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -211,6 +218,23 @@ function receivedAt(entry: IngestEntry, text: string, currency: string | null, n
   return now.toISOString();
 }
 
+/**
+ * Card SMS print the exact time of the spend ("On 2026-12-05:20:38:35"), so card + amount + that minute
+ * identifies a spend even if the same SMS arrives again with different spacing or a pasted copy.
+ */
+function cardFingerprint(text: string): string | null {
+  const p = parseSms(text);
+  if (!p.card || p.amount == null) return null;
+  const d = extractDate(text, p.currency);
+  if (!d || d.hh == null) return null;
+  return `${cardKey(p.card)}|${round2(p.amount)}|${d.y}-${d.m}-${d.d} ${d.hh}:${d.mm}`;
+}
+
+function paymentFingerprint(card: string, amount: number, paidAt: string): string {
+  const d = new Date(paidAt);
+  return `${card}|${round2(amount)}|${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+}
+
 export function ingestMessages(
   data: AppData,
   entries: IngestEntry[],
@@ -219,6 +243,8 @@ export function ingestMessages(
 ): { data: AppData; results: IngestResult[] } {
   const currency = data.profile?.currency ?? "INR";
   const hashes = new Set([...data.transactions.map((t) => t.hash), ...(data.card_payments ?? []).map((p) => p.hash)]);
+  const prints = new Set(data.transactions.filter((t) => t.card && t.raw).map((t) => cardFingerprint(t.raw)).filter((x): x is string => !!x));
+  const payPrints = new Set((data.card_payments ?? []).map((p) => paymentFingerprint(p.card, p.amount, p.paid_at)));
   let next = data;
   const added: Transaction[] = [];
   const results: IngestResult[] = [];
@@ -238,11 +264,18 @@ export function ingestMessages(
         log.push({ at, source, outcome: "duplicate", reason: "card payment already recorded", text, amount: pay.amount, card: cardKey(pay.card) });
         continue;
       }
+      const r0 = cardKey(pay.card);
+      const paid_at = receivedAt(entry, text, null, now);
+      const pp = paymentFingerprint(r0, pay.amount, paid_at);
+      if (payPrints.has(pp)) {
+        results.push({ text: preview, status: "duplicate", reason: "card payment already recorded" });
+        log.push({ at, source, outcome: "duplicate", reason: "card payment already recorded", text, amount: pay.amount, card: r0 });
+        continue;
+      }
       hashes.add(hash);
+      payPrints.add(pp);
       const r = ensureCard(next, pay.card);
       next = r.data;
-      // Arrival time from the Shortcut when there is one, otherwise the date printed in the SMS.
-      const paid_at = receivedAt(entry, text, null, now);
       const payment: CardPayment = { id: uid(), hash, card: r.key, amount: round2(pay.amount), paid_at, raw: text, source };
       next = { ...next, card_payments: [...(next.card_payments ?? []), payment] };
       results.push({ text: preview, status: "card-payment", payment });
@@ -257,12 +290,15 @@ export function ingestMessages(
       log.push({ at, source, outcome: "ignored", reason, text, amount: parsed.amount, merchant: parsed.merchant });
       continue;
     }
-    if (hashes.has(hash)) {
-      results.push({ text: preview, status: "duplicate", reason: "already added" });
-      log.push({ at, source, outcome: "duplicate", reason: "already added", text, amount: parsed.amount, merchant: parsed.merchant });
+    const fp = parsed.card ? cardFingerprint(text) : null;
+    if (hashes.has(hash) || (fp && prints.has(fp))) {
+      const reason = hashes.has(hash) ? "already added" : "same card spend already added";
+      results.push({ text: preview, status: "duplicate", reason });
+      log.push({ at, source, outcome: "duplicate", reason, text, amount: parsed.amount, merchant: parsed.merchant, card: parsed.card ? cardKey(parsed.card) : null });
       continue;
     }
     hashes.add(hash);
+    if (fp) prints.add(fp);
     let card: string | null = null;
     if (parsed.card) {
       const r = ensureCard(next, parsed.card);

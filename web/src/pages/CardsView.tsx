@@ -1,9 +1,10 @@
 import { useState } from "react";
 import type { Card } from "../../../shared/types";
 import { useStore } from "../store";
-import { addCardPayment, deleteCardPayment, ValidationError } from "../lib/actions";
+import { addCardPayment, deleteCardPayment, setCard, ValidationError } from "../lib/actions";
 import { cardCycles, tallies, type CardCycle } from "../lib/cards";
 import { TxnList } from "../components/TxnList";
+import { Modal } from "../components/Modal";
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 
@@ -18,11 +19,76 @@ function TallyLine({ c, fmt }: { c: CardCycle; fmt: (n: number) => string }) {
   );
 }
 
+/** Pick earlier expenses (e.g. imported from Notion, or typed in) that were paid with this card, to reconcile a payment. */
+function MatchPayment({ card, cycle, fmt, onClose }: { card: Card; cycle: CardCycle; fmt: (n: number) => string; onClose: () => void }) {
+  const { data, apply, toast } = useStore();
+  const pay = cycle.payment!;
+  const to = pay.paid_at;
+  const from = cycle.from?.paid_at ?? new Date(Date.parse(to) - 60 * 86_400_000).toISOString();
+  const candidates = data.transactions
+    .filter((t) => !t.card && t.status !== "ignored" && t.received_at > from && t.received_at <= to)
+    .sort((a, b) => b.received_at.localeCompare(a.received_at));
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const sel = candidates.filter((t) => picked.has(t.id)).reduce((s, t) => s + t.amount, 0);
+  const total = Math.round((cycle.total + sel) * 100) / 100;
+  const diff = Math.round((pay.amount - total) * 100) / 100;
+  const ok = Math.abs(diff) < 1;
+  const toggle = (id: string) => setPicked((p) => {
+    const n = new Set(p);
+    if (n.has(id)) n.delete(id);
+    else n.add(id);
+    return n;
+  });
+
+  return (
+    <Modal title={`Match ${fmt(pay.amount)} paid on ${day(pay.paid_at)}`} onClose={onClose}>
+      <p className="small muted" style={{ marginTop: 0 }}>
+        Tick the expenses between {day(from)} and {day(to)} that you paid with {card.name}, e.g. ones imported from Notion. They stay in their
+        categories; they're just put on the card.
+      </p>
+      <div className={`match-sum ${ok ? "ok" : ""}`}>
+        <span>Tracked {fmt(total)} of {fmt(pay.amount)}</span>
+        <strong>{ok ? "✓ Tallies" : `${diff > 0 ? "" : "−"}${fmt(Math.abs(diff))} ${diff > 0 ? "to go" : "over"}`}</strong>
+      </div>
+      {candidates.length === 0 ? (
+        <p className="small muted center">No other expenses in that period.</p>
+      ) : (
+        <ul className="match-list">
+          {candidates.map((t) => (
+            <li key={t.id}>
+              <label>
+                <input type="checkbox" checked={picked.has(t.id)} onChange={() => toggle(t.id)} />
+                <span className="mt-date">{new Date(t.received_at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</span>
+                <span className="mt-name">{t.merchant}</span>
+                <span className="mt-amt tnum">{fmt(t.amount)}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="sticky-actions">
+        <button
+          className="btn primary block"
+          disabled={!picked.size}
+          onClick={() => {
+            apply((d) => setCard(d, [...picked], card.key));
+            toast(`Added ${picked.size} expense${picked.size === 1 ? "" : "s"} to ${card.name}`);
+            onClose();
+          }}
+        >
+          Put {picked.size || ""} on this card
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
 function CardPanel({ card, fmt }: { card: Card; fmt: (n: number) => string }) {
   const { data, currency, apply, toast } = useStore();
   const { current, past } = cardCycles(data, card.key);
   const [showSpends, setShowSpends] = useState(false);
   const [paying, setPaying] = useState(false);
+  const [matching, setMatching] = useState(false);
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const last = past[0];
@@ -89,6 +155,11 @@ function CardPanel({ card, fmt }: { card: Card; fmt: (n: number) => string }) {
             {last.from ? ` since ${day(last.from.paid_at)}` : ""})
           </div>
           <TallyLine c={last} fmt={fmt} />
+          {!tallies(last) && last.diff! > 0 && (
+            <button className="btn sm" style={{ marginTop: 8 }} onClick={() => setMatching(true)}>
+              🔎 Find the missing spends
+            </button>
+          )}
           {!tallies(last) && (
             <p className="small muted" style={{ margin: "6px 0 0" }}>
               {last.diff! > 0
@@ -118,6 +189,8 @@ function CardPanel({ card, fmt }: { card: Card; fmt: (n: number) => string }) {
           </ul>
         </details>
       )}
+
+      {matching && last?.payment && <MatchPayment card={card} cycle={last} fmt={fmt} onClose={() => setMatching(false)} />}
 
       <div style={{ marginTop: 12 }}>
         {paying ? (

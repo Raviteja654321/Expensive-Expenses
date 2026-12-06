@@ -135,3 +135,68 @@ describe("diagnostics log", () => {
     expect(r.data.log![0]).toMatchObject({ source: "shortcut", amount: 90, merchant: "Cafe", text: "Rs 90 debited to CAFE" });
   });
 });
+
+import { setCard } from "../web/src/lib/actions";
+
+describe("recovering missed card SMS", () => {
+  it("only the missing ones are added when the same texts come in again, even with different spacing", () => {
+    // Already in the app via the Shortcut: Pantaloons, Zomato, Swiggy
+    let d = ingestMessages(
+      fresh(),
+      [
+        { text: sms("899", "PANTALOONS FASHION", "2026-12-05:20:38:35"), at: at(5, 20) },
+        { text: sms("642.84", "ZOMATO CYBS", "2026-12-05:21:37:12"), at: at(5, 21) },
+        { text: sms("238", "Swiggy Instamart", "2026-12-05:21:43:20"), at: at(5, 21) },
+      ],
+      "shortcut",
+      NOW,
+    ).data;
+    // Recovery: all six from the screenshots, retyped (extra spaces) + the bill payment twice
+    const retyped = (t: string) => t.replace("Not You?", " Not  You? ").replace(" At ", "  At ");
+    const pay = "DEAR HDFCBANK CARDMEMBER, PAYMENT OF Rs. 48150.54 RECEIVED TOWARDS YOUR CREDIT CARD ENDING WITH 2942 ON 6-12-2026.YOUR AVAILABLE LIMIT IS RS. 541000.00";
+    const r = ingestMessages(
+      d,
+      [
+        { text: retyped(sms("892", "..NAGARJUNA ANDHRA_", "2026-12-05:15:37:57")) },
+        { text: retyped(sms("400", "..FOR SREE VENKATE_", "2026-12-05:16:19:19")) },
+        { text: retyped(sms("6200", "..JEWEL_", "2026-12-05:19:30:42")) },
+        { text: retyped(sms("899", "PANTALOONS FASHION", "2026-12-05:20:38:35")) },
+        { text: retyped(sms("642.84", "ZOMATO CYBS", "2026-12-05:21:37:12")) },
+        { text: retyped(sms("238", "Swiggy Instamart", "2026-12-05:21:43:20")) },
+        { text: pay },
+        { text: pay.replace("DEAR", "Dear") },
+      ],
+      "manual",
+      NOW,
+    );
+    expect(r.results.map((x) => x.status)).toEqual(["queued", "queued", "queued", "duplicate", "duplicate", "duplicate", "card-payment", "duplicate"]);
+    expect(r.results[3].reason).toBe("same card spend already added");
+    d = r.data;
+    expect(d.transactions.filter((t) => t.card === "HDFC 2942")).toHaveLength(6);
+    // the recovered ones are dated from the SMS itself
+    const jewel = d.transactions.find((t) => t.merchant === "Jewel")!;
+    expect([new Date(jewel.received_at).getDate(), new Date(jewel.received_at).getHours()]).toEqual([5, 19]);
+  });
+});
+
+describe("making the bill payment tally", () => {
+  it("adding earlier, untagged expenses to the card closes the gap", () => {
+    let d = fresh();
+    // Imported earlier (e.g. from Notion), no card info
+    d = ingestMessages(d, [
+      { text: "Rs 40000 debited to FURNITURE ref 1", at: at(15, 12, 10) },
+      { text: "Rs 6150.54 debited to LEHENGA ref 2", at: at(20, 12, 10) },
+    ], "import", NOW).data;
+    d = ingestMessages(d, [
+      { text: sms("2000", "AMAZON", "2026-12-02:10:00:00"), at: at(2, 10) },
+      { text: "DEAR HDFCBANK CARDMEMBER, PAYMENT OF Rs. 48150.54 RECEIVED TOWARDS YOUR CREDIT CARD ENDING WITH 2942 ON 6-12-2026.", at: at(6, 12) },
+    ], "shortcut", NOW).data;
+    let last = cardCycles(d, "HDFC 2942").past[0];
+    expect([last.total, last.diff, tallies(last)]).toEqual([2000, 46150.54, false]);
+    const older = d.transactions.filter((t) => !t.card).map((t) => t.id);
+    d = setCard(d, older, "HDFC 2942");
+    last = cardCycles(d, "HDFC 2942").past[0];
+    expect([last.total, last.diff, tallies(last)]).toEqual([48150.54, 0, true]);
+    expect(() => setCard(d, older, "NOPE 0000")).toThrow();
+  });
+});
