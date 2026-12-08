@@ -30,6 +30,21 @@ const REMINDER_RE =
 // Service announcements ("will stop UPI SMS alerts up to Rs.500", "limit will change to ...").
 const NOTICE_RE = /\b(will (?:stop|start|discontinue|change|be (?:changed|revised|updated))|alerts? (?:up ?to|below|above|for amounts?)|update (?:your )?email|terms and conditions)\b/i;
 
+// Signs that a text comes from a bank, card or payment app rather than a person.
+const BANK_SIGNAL_RE =
+  /\b(a\/c|acct|account|card|upi|vpa|imps|neft|rtgs|nach|txn|transaction|debited|credited|withdrawn|avl|avbl|bal|balance|bank|wallet|utr|ref(?:erence)?\.?\s*(?:no|id|num(?:ber)?)\b|hdfc|icici|sbi|axis|kotak|amex|american express|hsbc|citi|idfc|rbl|indusind|onecard|paytm|phonepe|gpay|google pay|amazon pay)\b/i;
+const MASKED_NUMBER_RE = /(?:[x*•]{2,}\s?\d{3,6}\b|\bending\s+(?:in\s+|with\s+)?\d{3,6}\b)/i;
+// A UPI ID ("rahul@okaxis"; an email address has a dot after the @) or a reference number ("Ref 4521").
+const UPI_OR_REF_RE = /(?:[\w.\-]{2,}@[a-z]{2,}\b(?![.\w])|\bref\.?\s*(?:no\.?|#|:)?\s*\d)/i;
+// Ads and offers quote amounts, but no money moved.
+const PROMO_RE =
+  /\b(offers?|discount|coupon|promo(?:code)?|cashback of|flat\s+\d+\s?%|\d+\s?%\s*off|win|winners?|apply now|pre-?approved|eligible|loan offer|instant (?:loan|credit)|limit (?:upgrade|enhancement|increase)|shop now|buy now|hurry|valid (?:till|until|up ?to)|t&c|click here|download (?:the )?app)\b/i;
+
+/** True when a message reads like an alert from a bank, card or payment app (not a chat from a person). */
+export function looksLikeBankMessage(text: string): boolean {
+  return BANK_SIGNAL_RE.test(text) || MASKED_NUMBER_RE.test(text) || UPI_OR_REF_RE.test(text);
+}
+
 // Currency token, not glued to a preceding letter (so "hrs"/"Mrs" never count).
 const CUR = String.raw`(?<![a-z0-9])(₹|rs\.?|inr|usd|us\$|\$|eur|€|£|gbp|aed|sgd|cad|aud)`;
 // 1,23,456.00 | 1,234.56 | 1234 | 12.5
@@ -172,6 +187,13 @@ export function parseSms(input: string): ParsedSms {
 
   const amt = extractAmount(text);
   if (!amt) return { ...base, isTransaction: false, reason: "no amount found" };
+  const strong = STRONG_DEBIT_RE.test(text);
+  if (!strong && PROMO_RE.test(text)) {
+    return { ...base, amount: amt.amount, currency: amt.currency, isTransaction: false, reason: "looks like an offer or ad, not a payment" };
+  }
+  if (!looksLikeBankMessage(text)) {
+    return { ...base, amount: amt.amount, currency: amt.currency, isTransaction: false, reason: "looks like a chat message, not a bank alert" };
+  }
 
   const merchant = extractMerchant(text);
   const result: ParsedSms = {
