@@ -9,7 +9,15 @@ import { ReviewForm } from "./ReviewForm";
 /** Shows each new transaction as its own pop-up, one after another. */
 export function ReviewQueue({ items, onClose }: { items: Transaction[]; onClose: () => void }) {
   const { data } = useStore();
-  const [queue] = useState(items); // snapshot, so the order doesn't jump while you review
+  // Kept in arrival order so it doesn't jump while you review; newly arrived items join the end.
+  const [queue, setQueue] = useState(items);
+  useEffect(() => {
+    setQueue((q) => {
+      const seen = new Set(q.map((t) => t.id));
+      const extra = items.filter((t) => !seen.has(t.id));
+      return extra.length ? [...q, ...extra] : q;
+    });
+  }, [items]);
   const [index, setIndex] = useState(0);
   const [stats, setStats] = useState({ saved: 0, ignored: 0, skipped: 0, mine: 0 });
 
