@@ -74,9 +74,9 @@ export function Diagnostics() {
   return (
     <div className="stack">
       <p className="small muted" style={{ margin: 0 }}>
-        Every message the app receives is noted here with what happened to it, including skipped ones and why. It stays on this phone. If an
-        expense didn't pop up: <strong>not listed</strong> means the iPhone never passed it on (check the Shortcut); <strong>listed as skipped</strong>{" "}
-        shows the reason.
+        Every bank message the app receives is noted here with what happened to it, including skipped ones and why. Chats, OTPs and ads are
+        only counted, and their text isn't kept. It all stays on this phone. If an expense didn't pop up: <strong>not listed</strong> means the
+        iPhone never passed it on (check the Shortcut); <strong>listed as skipped</strong> shows the reason.
       </p>
       <div className="diag-stats">
         <span><b>{count("queued")}</b> added</span>

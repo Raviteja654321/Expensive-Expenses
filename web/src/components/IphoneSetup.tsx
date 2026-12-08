@@ -62,12 +62,21 @@ export function IphoneSetup() {
             Bank SMS are saved quietly to a file. Tap a <strong>Review Expenses</strong> icon on your Home Screen whenever you like,
             and everything since last time pops up here, one by one. <span className="tag">Recommended</span>
           </p>
-          <h3>Part 1 · Automation that saves each bank SMS</h3>
+          <h3>Part 1 · Automation that saves every message</h3>
+          <p className="small muted">
+            Catch <strong>every</strong> message and let the app decide. It reads each one and keeps only spends and card bill payments. Chats,
+            OTPs, offers and bank notices are skipped, and their text isn't saved. This way no spend is missed because its SMS used an unexpected
+            word.
+          </p>
           <ol className="steps">
             <li>Open <strong>Shortcuts</strong> → <strong>Automation</strong> → <kbd>+</kbd> → <strong>Message</strong>.</li>
             <li>
-              <strong>Message Contains</strong>: <code>debited</code>. Choose <strong>Run Immediately</strong> → <strong>Next</strong> →{" "}
-              <strong>New Blank Automation</strong>.
+              Leave <strong>Sender</strong> and <strong>Message Contains</strong> empty, so it runs for every message. Choose{" "}
+              <strong>Run Immediately</strong> → <strong>Next</strong> → <strong>New Blank Automation</strong>.
+              <span className="small muted">
+                {" "}If iOS won't let you continue without a filter, set <strong>Message Contains</strong> to <code>Rs</code>, then make two more
+                automations with the same actions for <code>INR</code> and <code>₹</code>. Between them they catch nearly every bank message.
+              </span>
             </li>
             <li>
               Add action <strong>Text</strong>. Type <code>###</code> and a space. Then from the variable bar insert <strong>Current Date</strong>,
@@ -79,19 +88,17 @@ export function IphoneSetup() {
               <strong>Shortcuts</strong> folder, with <strong>Make New Line</strong> on.
             </li>
             <li>
-              <em>Recommended, for checking later:</em> add a second <strong>Append to Text File</strong> with the same <em>Text</em> to{" "}
-              <code>expenses-log.txt</code>. This file is never emptied, so if an expense ever doesn't pop up, open Files → iCloud Drive → Shortcuts →{" "}
-              <code>expenses-log.txt</code>. If the SMS isn't there, the iPhone never ran the automation for it.
+              Tap <strong>Done</strong>. Once it works, delete your older automations for single words (<code>debited</code>, <code>Spent</code>,{" "}
+              <code>Sent</code>, <code>HDFC</code>, <code>CARDMEMBER</code>…). Keeping them does no harm: a message caught twice is only counted once.
             </li>
             <li>
-              Tap <strong>Done</strong>. Make the same automation for <code>Spent</code> (credit cards), <code>Sent</code> (UPI) and{" "}
-              <code>CARDMEMBER</code> (card bill payments: “DEAR HDFCBANK CARDMEMBER, PAYMENT OF Rs. … RECEIVED”), and for any other word your bank
-              uses. Use <strong>one plain word</strong>, typed as it appears in the SMS: a phrase with punctuation like <em>"Spent Rs."</em> may never
-              match. Each needs the same actions, saving to the same files. A message caught twice is only counted once.
-              <span className="small muted">
-                {" "}Simplest: one automation with your bank's name as the word (e.g. <code>HDFC</code>) catches all its messages (card spends, UPI,
-                bill payments). OTPs, offers and notices are skipped automatically.
-              </span>
+              Run <strong>Review Expenses</strong> (Part 2) at least once a day, so the file stays small. It's emptied every time, and it only lives in
+              your own iCloud Drive.
+            </li>
+            <li>
+              <em>Only while tracking down a missing expense:</em> add a second <strong>Append to Text File</strong> with the same <em>Text</em> to{" "}
+              <code>expenses-log.txt</code>. That file is never emptied, so it shows whether the iPhone caught a message at all. It also collects
+              your chats, so remove that action and delete the file when you're done.
             </li>
           </ol>
           <h3>Part 2 · The “Review Expenses” shortcut</h3>
@@ -125,7 +132,10 @@ export function IphoneSetup() {
         </>
       ) : (
         <>
-          <p className="small muted">The moment a bank SMS arrives, Safari opens this page with that transaction ready to sort. Quicker to set up, but it pops up every time.</p>
+          <p className="small muted">
+            The moment a bank SMS arrives, Safari opens this page with that transaction ready to sort. Quicker to set up, but it pops up every time.
+            This style needs a keyword: don't use it for every message, or Safari opens for every chat.
+          </p>
           <ol className="steps">
             <li>Open <strong>Shortcuts</strong> → <strong>Automation</strong> → <kbd>+</kbd> → <strong>Message</strong>.</li>
             <li>
@@ -230,7 +240,13 @@ export function IphoneSetup() {
         <ul className="muted">
           <li>The automation must be set to <strong>Run Immediately</strong>.</li>
           <li>
-            Check <strong>Settings → Diagnostics</strong> in this app: it lists every message the app received and why any was skipped. If a message
+            <strong>The inbox file has messages but nothing pops up?</strong> Open the app with the <strong>Review Expenses</strong> icon, not a
+            bookmark: only the shortcut brings the file's messages in. Then check <strong>Settings → Diagnostics</strong>. “The inbox file isn't
+            being emptied” means the shortcut's last step failed: use <strong>Save File</strong> with <em>Overwrite If File Exists</em> on, and the
+            same file name as the automation. “Skipped … personal messages” means the app read them and found no spend.
+          </li>
+          <li>
+            Check <strong>Settings → Diagnostics</strong> in this app: it lists every bank message the app received and why any was skipped (chats, OTPs and ads only as a count). If a message
             isn't there, look in <code>expenses-log.txt</code> to see whether the iPhone caught it.
           </li>
           <li>iOS only runs an automation for messages that arrive after you create or change it. Older ones can be pasted with Paste from clipboard.</li>
