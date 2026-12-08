@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Transaction } from "../../shared/types";
 import { StoreProvider, useStore } from "./store";
+import { arrivalSummary } from "./lib/actions";
 import { Onboarding } from "./components/Onboarding";
 import { ReviewQueue } from "./components/ReviewQueue";
 import { QuickAdd } from "./components/QuickAdd";
@@ -59,7 +60,15 @@ function Main() {
   }, []);
 
   useEffect(() => {
-    if (reviewRequest > 0) setReviewing((cur) => cur ?? (pending.length ? pending : null));
+    if (reviewRequest === 0) return;
+    // If the pop-ups are already open (even on "All caught up"), new arrivals join the end of the queue.
+    setReviewing((cur) => {
+      if (!pending.length) return cur;
+      if (!cur) return pending;
+      const seen = new Set(cur.map((t) => t.id));
+      const extra = pending.filter((t) => !seen.has(t.id));
+      return extra.length ? [...cur, ...extra] : cur;
+    });
   }, [reviewRequest]);
 
   // Pop-ups open by themselves when you open the app and something is waiting.
@@ -73,13 +82,18 @@ function Main() {
   // Messages handed over by the iPhone Shortcut.
   useEffect(() => {
     if (!arrived) return;
-    const n = arrived.filter((r) => r.status === "queued").length;
-    const pays = arrived.filter((r) => r.status === "card-payment");
-    const skipped = arrived.length - n - pays.length;
+    const { results, stale } = arrived;
+    const n = results.filter((r) => r.status === "queued").length;
+    const pays = results.filter((r) => r.status === "card-payment");
     clearArrived();
-    if (pays.length) toast(`Card payment recorded: ${pays.map((p) => `₹${p.payment!.amount.toLocaleString("en-IN")} to ${p.payment!.card}`).join(", ")}`);
+    if (stale >= 3 && stale * 2 >= results.length) {
+      toast(`${stale} of these messages came in an earlier run too — your inbox file isn't being emptied. See Settings → Diagnostics.`, 9000);
+    } else if (pays.length) {
+      toast(`Card payment recorded: ${pays.map((p) => `₹${p.payment!.amount.toLocaleString("en-IN")} to ${p.payment!.card}`).join(", ")}`, 5000);
+    } else if (!n) {
+      toast(results.length ? `Read ${results.length} message${results.length > 1 ? "s" : ""}: ${arrivalSummary(results)}` : "No new messages", 5000);
+    }
     if (n > 0) requestReview();
-    else if (!pays.length) toast(skipped ? `Nothing new (${skipped} message${skipped > 1 ? "s" : ""} skipped or already added)` : "No new messages");
   }, [arrived, clearArrived, requestReview, toast]);
 
   useEffect(() => {

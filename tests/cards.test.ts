@@ -116,7 +116,7 @@ describe("per-friend settlement", () => {
 });
 
 describe("diagnostics log", () => {
-  it("logs every message with what happened to it", () => {
+  it("logs every bank message with what happened to it; OTPs only as a count", () => {
     const r = ingestMessages(
       fresh(),
       [
@@ -129,9 +129,10 @@ describe("diagnostics log", () => {
     );
     expect(r.data.log!.map((l) => [l.outcome, l.reason ?? ""])).toEqual([
       ["queued", ""],
-      ["ignored", "looks like an OTP"],
       ["duplicate", "already added"],
+      ["ignored", "not spends, text not kept"],
     ]);
+    expect(r.data.log!.at(-1)!.text).toBe("Skipped 1 OTP");
     expect(r.data.log![0]).toMatchObject({ source: "shortcut", amount: 90, merchant: "Cafe", text: "Rs 90 debited to CAFE" });
   });
 });

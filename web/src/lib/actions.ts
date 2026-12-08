@@ -3,7 +3,7 @@
  * DOM-free so it can be unit-tested; the React store just calls these.
  */
 import { DEFAULT_CATEGORIES, merchantKey, suggestCategoryName } from "../../../shared/categorize";
-import { cardKey, extractDate, parseCardPayment, parseSms, splitMessages, type CardRef } from "../../../shared/parser";
+import { cardKey, extractDate, looksLikeBankMessage, parseCardPayment, parseSms, splitMessages, type CardRef } from "../../../shared/parser";
 import type { AppData, Card, CardPayment, Category, ColorKey, LogEntry, Profile, ReviewInput, Transaction, TxnSource } from "../../../shared/types";
 import { round2 } from "./format";
 import { catsOf, PAY_METHODS } from "./cats";
@@ -49,8 +49,76 @@ export interface IngestResult {
   text: string;
   status: "queued" | "duplicate" | "ignored" | "card-payment";
   reason?: string;
+  /** Skipped without keeping the text in the log: personal chats, OTPs, ads. */
+  quiet?: QuietKind;
   txn?: Transaction;
   payment?: CardPayment;
+}
+
+export type QuietKind = "personal" | "otp" | "promo";
+
+/** Most messages one hand-off reads (the newest ones, if the inbox file has more). */
+export const MAX_PER_RUN = 5000;
+
+/**
+ * With "read every message", most texts are chats, OTPs and ads. They're skipped
+ * without keeping their text, and counted in one summary line instead.
+ */
+function quietKind(text: string, reason: string): QuietKind | null {
+  if (reason === "looks like an OTP") return "otp";
+  if (reason === "looks like an offer or ad, not a payment") return "promo";
+  if (reason === "empty message") return "personal";
+  if (reason === "no amount found" && !looksLikeBankMessage(text)) return "personal";
+  return null;
+}
+
+const QUIET_LABEL: Record<QuietKind, [string, string]> = {
+  personal: ["personal message", "personal messages"],
+  otp: ["OTP", "OTPs"],
+  promo: ["offer/ad", "offers/ads"],
+};
+
+/** "168 personal messages, 12 OTPs" */
+export function quietSummary(counts: Partial<Record<QuietKind, number>>): string {
+  return (Object.keys(QUIET_LABEL) as QuietKind[])
+    .filter((k) => counts[k])
+    .map((k) => `${counts[k]} ${QUIET_LABEL[k][counts[k] === 1 ? 0 : 1]}`)
+    .join(", ");
+}
+
+/** "1 bill payment · 4 already added · 168 personal messages, 12 OTPs skipped" */
+export function arrivalSummary(results: IngestResult[]): string {
+  const count = (f: (r: IngestResult) => boolean) => results.filter(f).length;
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const quiet: Partial<Record<QuietKind, number>> = {};
+  for (const r of results) if (r.quiet) quiet[r.quiet] = (quiet[r.quiet] ?? 0) + 1;
+  const parts: string[] = [];
+  const queued = count((r) => r.status === "queued");
+  const pays = count((r) => r.status === "card-payment");
+  const dups = count((r) => r.status === "duplicate");
+  const other = count((r) => r.status === "ignored" && !r.quiet);
+  if (queued) parts.push(`${queued} new`);
+  if (pays) parts.push(plural(pays, "bill payment", "bill payments"));
+  if (dups) parts.push(`${dups} already added`);
+  const q = quietSummary(quiet);
+  if (q) parts.push(`${q} skipped`);
+  if (other) parts.push(plural(other, "other message skipped (not a spend)", "other messages skipped (not spends)"));
+  return parts.join(" · ") || "nothing new";
+}
+
+/** Hides one-time codes in log text: "OTP 482913" → "OTP ••••••". */
+export const maskCodes = (text: string) => text.replace(/\b\d{4,8}\b/g, (m) => "•".repeat(m.length));
+
+/**
+ * How many handed-over messages were already in an earlier hand-off: their arrival time is
+ * before the last time the Shortcut opened the app. Many of these mean the inbox file
+ * isn't being emptied at the end of "Review Expenses".
+ */
+export function staleCount(data: AppData, entries: IngestEntry[]): number {
+  const last = [...(data.log ?? [])].reverse().find((e) => e.outcome === "handoff")?.at;
+  if (!last) return 0;
+  const cutoff = Date.parse(last) - 2 * 60_000;
+  return entries.filter((e) => e.at && Date.parse(e.at) < cutoff).length;
 }
 
 // ---------- diagnostics log ----------
@@ -262,7 +330,21 @@ export function ingestMessages(
   const log: Omit<LogEntry, "id">[] = [];
   const at = now.toISOString();
 
-  for (const entry of entries.slice(0, 500)) {
+  const quiet: Partial<Record<QuietKind, number>> = {};
+  let batch = entries;
+  if (entries.length > MAX_PER_RUN) {
+    // The inbox file is appended to, so the newest messages are at the end.
+    batch = entries.slice(-MAX_PER_RUN);
+    log.push({
+      at,
+      source,
+      outcome: "error",
+      reason: "too many messages in one go",
+      text: `The inbox had ${entries.length} messages; read the newest ${MAX_PER_RUN}. Empty the inbox file after each run.`,
+    });
+  }
+
+  for (const entry of batch) {
     const text = entry.text.trim();
     const preview = text.slice(0, 80);
     const hash = hashText(text.replace(/\s+/g, " ").toLowerCase());
@@ -297,6 +379,12 @@ export function ingestMessages(
     const parsed = parseSms(text);
     if (!parsed.isTransaction || parsed.amount == null) {
       const reason = parsed.reason ?? "not a spend";
+      const q = quietKind(text, reason);
+      if (q) {
+        quiet[q] = (quiet[q] ?? 0) + 1;
+        results.push({ text: q === "otp" ? maskCodes(preview) : preview, status: "ignored", reason, quiet: q });
+        continue;
+      }
       results.push({ text: preview, status: "ignored", reason });
       log.push({ at, source, outcome: "ignored", reason, text, amount: parsed.amount, merchant: parsed.merchant });
       continue;
@@ -343,6 +431,8 @@ export function ingestMessages(
     results.push({ text: preview, status: "queued", txn });
     log.push({ at, source, outcome: "queued", text, amount: txn.amount, merchant: txn.merchant, card });
   }
+  const skipped = quietSummary(quiet);
+  if (skipped) log.push({ at, source, outcome: "ignored", reason: "not spends, text not kept", text: `Skipped ${skipped}` });
   if (added.length) next = { ...next, transactions: [...next.transactions, ...added] };
   return { data: appendLog(next, log, now), results };
 }

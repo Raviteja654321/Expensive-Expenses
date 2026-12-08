@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { AppData, Category, Transaction, TxnSource } from "../../shared/types";
-import { appendLog, emptyData, ingestMessages, migrate, readInboxFromUrl, splitInbox, type IngestEntry, type IngestResult } from "./lib/actions";
+import type { AppData, Category, LogEntry, Transaction, TxnSource } from "../../shared/types";
+import { appendLog, emptyData, ingestMessages, migrate, readInboxFromUrl, splitInbox, staleCount, type IngestEntry, type IngestResult } from "./lib/actions";
 import { clearData, loadData, requestPersistence, saveData } from "./db";
 
 interface Store {
@@ -13,12 +13,18 @@ interface Store {
   apply: (fn: (d: AppData) => AppData) => void;
   ingest: (entries: IngestEntry[], source: TxnSource) => IngestResult[];
   /** Messages that arrived through the link (from the iPhone Shortcut) on this page load. */
-  arrived: IngestResult[] | null;
+  arrived: Arrival | null;
   clearArrived: () => void;
   replaceAll: (d: AppData) => void;
   eraseAll: () => Promise<void>;
   persisted: boolean | null;
-  toast: (msg: string) => void;
+  toast: (msg: string, ms?: number) => void;
+}
+
+export interface Arrival {
+  results: IngestResult[];
+  /** Messages that were already handed over in an earlier run (the inbox file wasn't emptied). */
+  stale: number;
 }
 
 const Ctx = createContext<Store | null>(null);
@@ -33,7 +39,7 @@ const channel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<AppData>(emptyData);
   const [ready, setReady] = useState(false);
-  const [arrived, setArrived] = useState<IngestResult[] | null>(null);
+  const [arrived, setArrived] = useState<Arrival | null>(null);
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const ref = useRef<AppData>(data);
@@ -82,18 +88,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   /** Imports what an iPhone Shortcut put in the link, and notes the hand-off itself in the diagnostics log. */
   const handoff = useCallback(
-    (inbox: string, link: string) => {
+    (inbox: string, link: string): Arrival => {
       const m = /(inbox64|add64|inbox|add)=([^&]*)/.exec(link);
       const kind = m?.[1] ?? "link";
       const rawLen = m?.[2]?.length ?? 0;
       const entries = splitInbox(inbox);
       const now = new Date();
+      const stale = staleCount(ref.current, entries);
       const note =
         inbox === "" && rawLen > 8
           ? { outcome: "error" as const, reason: "couldn't read the link: in the Shortcut, set Base64 Encode → Line Breaks to None", text: `#${kind}= with ${rawLen} characters` }
           : { outcome: "handoff" as const, text: `Shortcut opened the app (#${kind}=) with ${entries.length} message${entries.length === 1 ? "" : "s"}` };
-      commit(appendLog(ref.current, [{ at: now.toISOString(), source: "link", ...note }], now));
-      return ingest(entries, "shortcut");
+      const notes: Omit<LogEntry, "id">[] = [{ at: now.toISOString(), source: "link", ...note }];
+      if (stale >= 3 && stale * 2 >= entries.length) {
+        notes.push({
+          at: now.toISOString(),
+          source: "link",
+          outcome: "error",
+          reason: "the inbox file isn't being emptied",
+          text: `${stale} of ${entries.length} messages were already sent in an earlier run. In "Review Expenses", the last step must empty the file (Save File with Overwrite on, or Delete File with Confirm off).`,
+        });
+      }
+      commit(appendLog(ref.current, notes, now));
+      return { results: ingest(entries, "shortcut"), stale };
     },
     [ingest, commit],
   );
@@ -124,10 +141,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
       const inbox = readInboxFromUrl(location.hash, location.search);
       if (inbox !== null) {
+        const link = location.hash || location.search; // read before the address is cleaned up
         history.replaceState(null, "", location.pathname);
         if (stored.profile) {
-          const results = handoff(inbox, location.hash || location.search);
-          setArrived(results);
+          setArrived(handoff(inbox, link));
           await flush();
         } else {
           // Not set up yet: keep the messages until onboarding finishes.
@@ -159,12 +176,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const onHash = () => {
       const inbox = readInboxFromUrl(location.hash, location.search);
       if (inbox === null) return;
+      const link = location.hash;
       history.replaceState(null, "", location.pathname);
       if (!ref.current.profile) {
         sessionStorage.setItem("ee-pending-inbox", inbox);
         return;
       }
-      setArrived(handoff(inbox, location.hash));
+      setArrived(handoff(inbox, link));
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
@@ -195,10 +213,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     else document.documentElement.setAttribute("data-theme", t);
   }, [data.profile?.theme]);
 
-  const toast = useCallback((msg: string) => {
+  const toast = useCallback((msg: string, ms = 2800) => {
     setToastMsg(msg);
     window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToastMsg(null), 2800);
+    toastTimer.current = window.setTimeout(() => setToastMsg(null), ms);
   }, []);
 
   const replaceAll = useCallback((d: AppData) => commit(migrate(d)), [commit]);
