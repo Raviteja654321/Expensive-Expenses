@@ -2234,6 +2234,22 @@ details[open] > summary::after {
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 
+.diag-open {
+  background: var(--surface);
+}
+.diag-open > .btn {
+  margin: 0 12px 12px;
+}
+.callout.capture {
+  margin-top: 0;
+}
+.callout.capture.every {
+  background: var(--good-soft);
+}
+.callout.capture.every strong {
+  color: var(--good);
+}
+
 /* matching a card payment */
 .match-sum {
   position: sticky;

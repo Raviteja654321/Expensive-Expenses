@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { looksLikeBankMessage, parseSms } from "../shared/parser";
 import {
-  appendLog, arrivalSummary, createProfile, emptyData, ingestMessages, maskCodes, MAX_PER_RUN, quietSummary, staleCount,
-  type IngestEntry,
+  addFromLog, appendLog, arrivalSummary, captureCheck, createProfile, emptyData, ingestMessages, maskCodes, MAX_PER_RUN, messageHash,
+  quietSummary, staleCount, ValidationError, type IngestEntry,
 } from "../web/src/lib/actions";
 
 const NOW = new Date(2026, 11, 8, 20, 0); // 8 Dec 2026, 8pm local
@@ -124,4 +124,77 @@ describe("spotting an inbox file that isn't emptied", () => {
   it("is zero on the first run", () => {
     expect(staleCount(fresh(), [{ text: "a", at: new Date(2020, 0, 1).toISOString() }])).toBe(0);
   });
+});
+
+describe("checking that the iPhone passes on every message", () => {
+  const run = (d: ReturnType<typeof fresh>, at: Date) =>
+    appendLog(d, [{ at: at.toISOString(), source: "link", outcome: "handoff", text: "Shortcut opened the app (#inbox64=)" }], at);
+
+  it("says so when there are no Shortcut runs", () => {
+    expect(captureCheck(fresh(), NOW).verdict).toBe("none");
+  });
+
+  it("spots a keyword filter: runs, but no chat ever arrives", () => {
+    let d = run(fresh(), new Date(2026, 11, 7, 9, 0));
+    d = ingestMessages(d, [{ text: cardSms(384, "ZEPTO", 3) }], "shortcut", NOW).data;
+    expect(captureCheck(d, NOW)).toMatchObject({ verdict: "some", runs: 1, chats: 0 });
+  });
+
+  it("confirms every message arrives once chats are being skipped", () => {
+    let d = run(fresh(), new Date(2026, 11, 7, 9, 0));
+    d = ingestMessages(d, [{ text: "See you at 8?" }, { text: "ok" }, { text: cardSms(120, "CHAI POINT", 5) }], "shortcut", NOW).data;
+    const summary = d.log!.find((e) => e.skipped);
+    expect(summary?.skipped).toEqual({ personal: 2 });
+    expect(captureCheck(d, NOW)).toMatchObject({ verdict: "every", runs: 1, chats: 2 });
+  });
+
+  it("only looks at the last two weeks", () => {
+    let d = run(fresh(), new Date(2026, 10, 1, 9, 0));
+    d = ingestMessages(d, [{ text: "See you at 8?" }], "shortcut", new Date(2026, 10, 1, 9, 1)).data;
+    expect(captureCheck(d, NOW).verdict).toBe("none");
+  });
+});
+
+describe("adding a skipped message from the log", () => {
+  // A made-up format the parser can't read as a spend (no bank words), but it has an amount.
+  const odd = "Rs 640.00 towards ZOMATO. Thank you";
+  const skippedLog = () => {
+    const d = appendLog(fresh(), [{ at: NOW.toISOString(), source: "shortcut", outcome: "ignored", reason: "not a spend", text: odd, amount: 640 }], NOW);
+    return { d, id: d.log![d.log!.length - 1].id };
+  };
+
+  it("creates an expense waiting for review", () => {
+    const { d, id } = skippedLog();
+    const r = addFromLog(d, id, NOW);
+    expect(r.txn).toMatchObject({ amount: 640, merchant: "Zomato", status: "pending", hash: messageHash(odd) });
+    expect(r.data.log!.at(-1)).toMatchObject({ outcome: "queued", reason: "added by you from the log" });
+  });
+
+  it("tags the card when the message names one", () => {
+    const text = "Rs.899 at PANTALOONS on HDFC Bank Card 2942 noted";
+    const d = appendLog(fresh(), [{ at: NOW.toISOString(), source: "shortcut", outcome: "ignored", reason: "x", text, amount: 899 }], NOW);
+    const r = addFromLog(d, d.log![0].id, NOW);
+    expect(r.txn.card).toBe("HDFC 2942");
+    expect(r.data.cards?.map((c) => c.key)).toEqual(["HDFC 2942"]);
+  });
+
+  it("won't add it twice, or a message without an amount", () => {
+    const { d, id } = skippedLog();
+    const once = addFromLog(d, id, NOW).data;
+    expect(() => addFromLog(once, id, NOW)).toThrow(ValidationError);
+    expect(() => addFromLog(once, id, NOW)).toThrow("already in your expenses");
+    const d2 = appendLog(fresh(), [{ at: NOW.toISOString(), source: "shortcut", outcome: "ignored", reason: "x", text: "no money here" }], NOW);
+    expect(() => addFromLog(d2, d2.log![0].id, NOW)).toThrow("no amount");
+  });
+
+  it("refuses summary lines and Shortcut runs", () => {
+    let d = ingestMessages(fresh(), [{ text: "See you at 8?" }], "shortcut", NOW).data;
+    d = appendLog(d, [{ at: NOW.toISOString(), source: "link", outcome: "handoff", text: "Shortcut opened the app" }], NOW);
+    for (const e of d.log!) expect(() => addFromLog(d, e.id, NOW)).toThrow(ValidationError);
+  });
+});
+
+it("a chat-like message with an amount is logged (so it can be added), not just counted", () => {
+  const r = ingestMessages(fresh(), [{ text: "Rs 640.00 towards ZOMATO. Thank you" }], "shortcut", NOW);
+  expect(r.data.log!.at(-1)).toMatchObject({ outcome: "ignored", amount: 640, text: "Rs 640.00 towards ZOMATO. Thank you" });
 });

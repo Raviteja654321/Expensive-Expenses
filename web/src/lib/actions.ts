@@ -3,8 +3,8 @@
  * DOM-free so it can be unit-tested; the React store just calls these.
  */
 import { DEFAULT_CATEGORIES, merchantKey, suggestCategoryName } from "../../../shared/categorize";
-import { cardKey, extractDate, looksLikeBankMessage, parseCardPayment, parseSms, splitMessages, type CardRef } from "../../../shared/parser";
-import type { AppData, Card, CardPayment, Category, ColorKey, LogEntry, Profile, ReviewInput, Transaction, TxnSource } from "../../../shared/types";
+import { cardKey, extractAmount, extractCard, extractDate, extractMerchant, looksLikeBankMessage, parseCardPayment, parseSms, splitMessages, type CardRef } from "../../../shared/parser";
+import type { AppData, Card, CardPayment, Category, ColorKey, LogEntry, Profile, QuietKind, ReviewInput, Transaction, TxnSource } from "../../../shared/types";
 import { round2 } from "./format";
 import { catsOf, PAY_METHODS } from "./cats";
 
@@ -55,7 +55,7 @@ export interface IngestResult {
   payment?: CardPayment;
 }
 
-export type QuietKind = "personal" | "otp" | "promo";
+export type { QuietKind };
 
 /** Most messages one hand-off reads (the newest ones, if the inbox file has more). */
 export const MAX_PER_RUN = 5000;
@@ -104,6 +104,36 @@ export function arrivalSummary(results: IngestResult[]): string {
   if (q) parts.push(`${q} skipped`);
   if (other) parts.push(plural(other, "other message skipped (not a spend)", "other messages skipped (not spends)"));
   return parts.join(" · ") || "nothing new";
+}
+
+/** The duplicate check's fingerprint of a message: spacing and letter case don't matter. */
+export const messageHash = (text: string) => hashText(text.trim().replace(/\s+/g, " ").toLowerCase());
+
+export interface CaptureCheck {
+  /** every: chats reach the app too, so the iPhone passes on every message. some: only messages with a keyword arrive. none: no Shortcut runs yet. */
+  verdict: "every" | "some" | "none";
+  /** Shortcut runs in the period. */
+  runs: number;
+  /** Personal messages (chats) that reached the app and were skipped. */
+  chats: number;
+  days: number;
+}
+
+/**
+ * Is the iPhone automation passing on every message, or only ones with a keyword like "spent"?
+ * When it passes on everything, chats from people reach the app too (and are skipped), so their
+ * count shows up on the "Skipped …" lines. No chats in two weeks of runs means a keyword filter.
+ */
+export function captureCheck(data: AppData, now = new Date(), days = 14): CaptureCheck {
+  const since = now.getTime() - days * 86_400_000;
+  let runs = 0;
+  let chats = 0;
+  for (const e of data.log ?? []) {
+    if (Date.parse(e.at) < since) continue;
+    if (e.outcome === "handoff") runs++;
+    chats += e.skipped?.personal ?? 0;
+  }
+  return { verdict: !runs ? "none" : chats ? "every" : "some", runs, chats, days };
 }
 
 /** Hides one-time codes in log text: "OTP 482913" → "OTP ••••••". */
@@ -347,7 +377,7 @@ export function ingestMessages(
   for (const entry of batch) {
     const text = entry.text.trim();
     const preview = text.slice(0, 80);
-    const hash = hashText(text.replace(/\s+/g, " ").toLowerCase());
+    const hash = messageHash(text);
 
     // Credit-card bill payments are tracked on the card, not as expenses.
     const pay = parseCardPayment(text);
@@ -432,9 +462,57 @@ export function ingestMessages(
     log.push({ at, source, outcome: "queued", text, amount: txn.amount, merchant: txn.merchant, card });
   }
   const skipped = quietSummary(quiet);
-  if (skipped) log.push({ at, source, outcome: "ignored", reason: "not spends, text not kept", text: `Skipped ${skipped}` });
+  if (skipped) log.push({ at, source, outcome: "ignored", reason: "not spends, text not kept", text: `Skipped ${skipped}`, skipped: quiet });
   if (added.length) next = { ...next, transactions: [...next.transactions, ...added] };
   return { data: appendLog(next, log, now), results };
+}
+
+/**
+ * Turns a message the app skipped (it's in the diagnostics log) into an expense waiting for review,
+ * for the rare bank format the app misreads.
+ */
+export function addFromLog(data: AppData, logId: string, now = new Date()): { data: AppData; txn: Transaction } {
+  const entry = (data.log ?? []).find((e) => e.id === logId);
+  if (!entry || entry.source === "link" || entry.skipped) throw new ValidationError("That log entry isn't a message.");
+  const text = entry.text.trim();
+  const amt = extractAmount(text);
+  if (!amt) throw new ValidationError("There's no amount in this message. Use ＋ Add instead.");
+  const hash = messageHash(text);
+  if (data.transactions.some((t) => t.hash === hash)) throw new ValidationError("This message is already in your expenses.");
+  let next = data;
+  let card: string | null = null;
+  const ref = extractCard(text);
+  if (ref) {
+    const r = ensureCard(next, ref);
+    next = r.data;
+    card = r.key;
+  }
+  const currency = amt.currency ?? data.profile?.currency ?? "INR";
+  const txn: Transaction = {
+    id: uid(),
+    hash,
+    raw: text,
+    received_at: receivedAt({ text, at: entry.at }, text, amt.currency, now),
+    amount: round2(amt.amount),
+    currency,
+    merchant: entry.merchant || extractMerchant(text) || "Unknown merchant",
+    direction: "debit",
+    status: "pending",
+    kind: null,
+    category_id: null,
+    my_share: null,
+    split_with: null,
+    note: null,
+    source: entry.source,
+    created_at: now.toISOString(),
+    reviewed_at: null,
+    settled: false,
+    card,
+  };
+  txn.dup_of = findDuplicate(data.transactions, txn)?.id ?? null;
+  next = { ...next, transactions: [...next.transactions, txn] };
+  next = appendLog(next, [{ at: now.toISOString(), source: entry.source, outcome: "queued", reason: "added by you from the log", text, amount: txn.amount, merchant: txn.merchant, card }], now);
+  return { data: next, txn };
 }
 
 // ---------- quick add & duplicates ----------

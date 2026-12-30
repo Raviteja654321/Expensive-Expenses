@@ -94,7 +94,12 @@ export interface LogEntry {
   amount?: number | null;
   merchant?: string | null;
   card?: string | null;
+  /** On the "Skipped …" summary line: how many chats, OTPs and ads were skipped (their text isn't kept). */
+  skipped?: Partial<Record<QuietKind, number>>;
 }
+
+/** Messages skipped without keeping their text: chats from people, one-time codes, ads. */
+export type QuietKind = "personal" | "otp" | "promo";
 
 export interface AppData {
   version: 1;
