@@ -239,3 +239,29 @@ describe("HDFC credit card SMS (Dec 2026 screenshots)", () => {
     expect(cardKey(extractCard(sms)!)).toBe(key);
   });
 });
+
+describe("more bank formats (none of them say 'spent')", () => {
+  it.each([
+    ["HDFC card over UPI", "Txn Rs.384.00 On HDFC Bank Card 2942 At ZEPTO MARKETPLACE by UPI 634512349999 On 15-12 Not You? Call 18002586161", 384, "Zepto Marketplace", "HDFC 2942"],
+    ["UPI info with a reference number", "Your A/C XXXXX1234 is debited by INR 250.00 on 15/12/26 18:30. New Bal :INR 1000.00. Info: UPI/634512345678/SWIGGY", 250, "Swiggy", null],
+    ["Axis card", "Spent INR 1249 Axis Bank Card no. XX1234 15-12-26 18:30:12 IST AMAZON Avl Limit: INR 98751", 1249, "Amazon", "AXIS 1234"],
+    ["card e-mandate", "Your HDFC Bank Credit Card ending 2942 has been charged Rs.649.00 for NETFLIX via E-Mandate on 15-12-2026. Ref 634512345678", 649, "Netflix", "HDFC 2942"],
+    ["Bank of Baroda Dr./Cr.", "Rs.180.00 Dr. from A/C XXXXXX1234 and Cr. to swiggy@axisbank. Ref:634512345678. AvlBal:Rs5000.00(2026:12:15 18:30:12). Not you? Call 18005700-BOB", 180, "Swiggy", null],
+    ["OneCard", "Rs.450 spent at ZOMATO on your OneCard credit card ending XX1234. Avl limit Rs 50,000", 450, "Zomato", "ONECARD 1234"],
+    ["Canara POS", "Rs 450.00 debited from A/c XX1234 on 15-DEC-26 for POS/DMART AVENUE/MUMBAI. Avl Bal Rs 8,000.00 -Canara Bank", 450, "Dmart Avenue", null],
+    ["IndusInd 'Rs:'", "A/c *1234 Debited for Rs:560.00 on 15-12-2026 18:30:12 by Mob Bk ref no 634566667777 Avl Bal Rs:5,000.00. If not you, Call 1800-180-1235 -IndusInd Bank", 560, null, null],
+    ["Kotak 'thank you for using'", "Thank you for using your Kotak Credit Card XX9999 for Rs. 2500 at RELIANCE DIGITAL on 15-Dec-2026", 2500, "Reliance Digital", "KOTAK 9999"],
+    ["SBI ATM", "Rs.500.00 withdrawn from A/c XX5678 at ATM on 15-12-26. Avl Bal Rs 12,340.50 -SBI", 500, "ATM", null],
+  ])("%s", (_name, sms, amount, merchant, card) => {
+    const p = parseSms(sms);
+    expect(p.isTransaction).toBe(true);
+    expect(p.amount).toBe(amount);
+    expect(p.merchant).toBe(merchant);
+    expect(p.card ? cardKey(p.card) : null).toBe(card);
+  });
+
+  it("still treats chats that mention a bank-ish name as chats", () => {
+    expect(parseSms("Hey Bob, I paid Rs 500 for the cab, send me your half").isTransaction).toBe(false);
+    expect(parseSms("Get street cred, join our gym for just Rs 999/month! Offer valid till Sunday").isTransaction).toBe(false);
+  });
+});

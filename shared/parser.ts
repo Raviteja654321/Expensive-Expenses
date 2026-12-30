@@ -19,7 +19,7 @@ export interface ParsedSms {
 }
 
 const DEBIT_RE =
-  /\b(debited|debit(?:ed)? (?:of|for|by|with)|spent|sent|paid|charged|withdrawn|withdrawal|purchase[d]?|deducted|transaction of|txn of|made a|charge of|used (?:for|at))\b/i;
+  /\b(debited|debit(?:ed)? (?:of|for|by|with)|spent|sent|paid|charged|withdrawn|withdrawal|purchase[d]?|deducted|transaction of|txn of|txn (?:rs\.?|inr)|made a|charge of|used (?:for|at))\b/i;
 // Past-tense words that only appear once money has actually left the account.
 const STRONG_DEBIT_RE = /\b(debited|spent|sent|paid|charged|withdrawn|deducted)\b/i;
 const CREDIT_RE = /\b(credited|received|deposited|refund(?:ed)?|reversed|reversal|cashback)\b/i;
@@ -32,7 +32,7 @@ const NOTICE_RE = /\b(will (?:stop|start|discontinue|change|be (?:changed|revise
 
 // Signs that a text comes from a bank, card or payment app rather than a person.
 const BANK_SIGNAL_RE =
-  /\b(a\/c|acct|account|card|upi|vpa|imps|neft|rtgs|nach|txn|transaction|debited|credited|withdrawn|avl|avbl|bal|balance|bank|wallet|utr|ref(?:erence)?\.?\s*(?:no|id|num(?:ber)?)\b|hdfc|icici|sbi|axis|kotak|amex|american express|hsbc|citi|idfc|rbl|indusind|onecard|paytm|phonepe|gpay|google pay|amazon pay)\b/i;
+  /\b(a\/c|acct|account|card|upi|vpa|imps|neft|rtgs|nach|txn|transaction|debited|credited|withdrawn|avl|avbl|bal|balance|bank|wallet|utr|ref(?:erence)?\.?\s*(?:no|id|num(?:ber)?)\b|hdfc|icici|sbi|axis|kotak|amex|american express|hsbc|citi|idfc|rbl|indusind|yes bank|federal|baroda|pnb|canara|idbi|iob|uco|dbs|bandhan|equitas|ujjivan|au bank|onecard|slice|jupiter|fi money|paytm|phonepe|gpay|google pay|amazon ?pay|mobikwik|freecharge|bhim|cred|simpl|lazypay)\b/i;
 const MASKED_NUMBER_RE = /(?:[x*•]{2,}\s?\d{3,6}\b|\bending\s+(?:in\s+|with\s+)?\d{3,6}\b)/i;
 // A UPI ID ("rahul@okaxis"; an email address has a dot after the @) or a reference number ("Ref 4521").
 const UPI_OR_REF_RE = /(?:[\w.\-]{2,}@[a-z]{2,}\b(?![.\w])|\bref\.?\s*(?:no\.?|#|:)?\s*\d)/i;
@@ -49,7 +49,7 @@ export function looksLikeBankMessage(text: string): boolean {
 const CUR = String.raw`(?<![a-z0-9])(₹|rs\.?|inr|usd|us\$|\$|eur|€|£|gbp|aed|sgd|cad|aud)`;
 // 1,23,456.00 | 1,234.56 | 1234 | 12.5
 const AMT = String.raw`([0-9]{1,3}(?:,[0-9]{2,3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)`;
-const CUR_AMT_RE = new RegExp(`${CUR}\\s*${AMT}`, "gi");
+const CUR_AMT_RE = new RegExp(`${CUR}\\s*:?\\s*${AMT}`, "gi"); // "Rs 250", "Rs.250", "Rs:560"
 const BALANCE_BEFORE_RE = /(bal|balance|limit|avl|avbl|available|outstanding|total due|min(?:imum)? due)[^a-z0-9]{0,4}(?:is|of|:)?[^a-z0-9]{0,3}$/i;
 const VERB_AMT_RE = new RegExp(
   String.raw`\b(?:debited|spent|paid|sent|charged|withdrawn|deducted)\s+(?:by|for|with|of)?\s*(?:an?\s+amount\s+of\s+)?${AMT}\b`,
@@ -88,22 +88,26 @@ export function extractAmount(text: string): { amount: number; currency: string 
 // Ordered from most specific to most generic. Group 1 is the merchant.
 const MERCHANT_PATTERNS: RegExp[] = [
   /UPI\/P2[MA]\/\d+\/([^\n\/]+?)(?:\/|\n|$)/gi, // Axis: UPI/P2M/4321/PVR INOX LTD
+  /\b(?:pos|ecom)[\/\-]\s*([a-z][^\/\n.]*?)\s*(?:\/|\.\s|\.$|\n|$)/gi, // Canara: "for POS/DMART AVENUE/MUMBAI"
   /\bto\s+vpa\s+\S+@\S+\s+(?!on\b)(.+?)\s+on\s/gi, // HDFC UPI email: "to VPA x@ybl SHOP NAME on 28-11-26"
   /\binfo\s*[:\-]\s*(?:upi[\/\-])?(?:p2[ma][\/\-]\d+[\/\-])?([^\n]+?)(?:\.\s|\.$|\s+avl\b|\s+avbl\b|\s*\n|$)/gi,
   /\btransaction with\s+(.+?)\s+on\s/gi, // Chase
   /\bon\s+\d{1,2}[-\/ ]?[a-z]{3}[-\/ ]?\d{2,4}\s+(?:on|at)\s+(.+?)(?:\.\s|\.$|\s+avl\b|\n|$)/gi, // ICICI card
-  /\bcard\s+(?:no\.?\s*)?[x*]*\d{3,4}\s+(?:on|at)\s+(?!\d)(.+?)(?:\.\s|\.$|\s+avl\b|\s+on\b|\n|$)/gi, // "...Card XX1234 on MERCHANT."
+  /\bcard\s+(?:no\.?\s*)?[x*]*\d{3,4}\s+(?:on|at)\s+(?!\d)(.+?)(?:\.\s|\.$|\s+avl\b|\s+on\b|\s+by\s+upi\b|\n|$)/gi, // "...Card XX1234 on MERCHANT."
+  /\d{1,2}:\d{2}(?::\d{2})?\s+IST\s+([A-Za-z][^\n]*?)\s+avl\b/gi, // Axis card: "15-12-26 18:30:12 IST AMAZON Avl Limit"
   /;\s*(.+?)\s+credited\b/gi, // ICICI UPI: "; UBER INDIA credited"
   /\btrf to\s+(.+?)\s+(?:ref(?:no)?\b|on\b|upi\b)/gi, // SBI
-  /\bat\s+(.+?)(?:\s+on\s|\s+on$|\s+was\b|\s+using\b|\s+via\b|\s+for\b|\.\s|\.$|,|\n|$)/gi,
+  /\bat\s+(.+?)(?:\s+on\s|\s+on$|\s+was\b|\s+using\b|\s+via\b|\s+by\s+upi\b|\s+for\b|\.\s|\.$|,|\n|$)/gi,
   /\bto\s+(?:vpa\s+)?(.+?)(?:\s+on\b|\s+ref\b|\s+upi\b|\s+via\b|\s+using\b|\s+from\b|\s*\(|\.\s|\.$|,|\n|$)/gi,
   /\btowards\s+(.+?)(?:\.\s|\.$|\s+avl\b|\s+on\b|,|\n|$)/gi,
+  /\bfor\s+([A-Za-z][^\n.,]*?)\s+(?:via|using)\b/gi, // e-mandate: "charged Rs.649 for NETFLIX via E-Mandate"
 ];
 
 const BAD_START_RE =
-  /^(your|the|a\/c|ac\b|acct|account|card|bank|you\b|rs\b|inr\b|block|dispute|customer|cust|beneficiary|self\b|sms\b|call\b|https?:)/i;
+  /^(your|the|a\/c|ac\b|acct|account|card|bank|you\b|rs\b|inr\b|by\b|ref\b|block|dispute|customer|cust|beneficiary|self\b|sms\b|call\b|https?:)/i;
 
 const KEEP_UPPER = new Set(["ltd", "pvt", "llp", "inc", "co"]);
+const ACRONYMS = new Set(["atm", "upi", "emi", "irctc", "lic"]);
 
 function titleCase(s: string): string {
   if (/[a-z]/.test(s)) return s; // already mixed case: keep as written
@@ -112,6 +116,7 @@ function titleCase(s: string): string {
     .map((w) => {
       const lw = w.toLowerCase();
       if (KEEP_UPPER.has(lw.replace(/\.$/, ""))) return lw.charAt(0).toUpperCase() + lw.slice(1);
+      if (ACRONYMS.has(lw)) return w.toUpperCase();
       // Short words without vowels are usually acronyms (KFC, PVR, BMS).
       if (w.length <= 3 && !/[aeiou]/i.test(w)) return w;
       return lw.charAt(0).toUpperCase() + lw.slice(1);
@@ -125,6 +130,8 @@ export function cleanMerchant(raw: string): string | null {
     .trim()
     .replace(/^(vpa|upi|m\/s\.?)[\s:\-\/]+/i, "")
     .replace(/^(upi|imps|neft|pos|ecom)[\-\/]/i, "")
+    // A reference number in front of the name: "634512345678/SWIGGY" → "SWIGGY"
+    .replace(/^\d{6,}[\-\/]\s*/, "")
     .replace(/[\s.,;:\-*]+$/, "")
     // Card terminals pad names with dots/underscores: "..NAGARJUNA ANDHRA_" → "NAGARJUNA ANDHRA"
     .replace(/^[^a-z0-9]+/i, "")
@@ -197,7 +204,8 @@ export function parseSms(input: string): ParsedSms {
 
   const merchant = extractMerchant(text);
   const result: ParsedSms = {
-    card: direction === "debit" ? extractCard(text) : null,
+    // "Thank you for using your Kotak Credit Card XX9999 for Rs. 2500" has no debit word but is still a card spend.
+    card: direction !== "credit" ? extractCard(text) : null,
     isTransaction: direction !== "credit",
     amount: amt.amount,
     currency: amt.currency,

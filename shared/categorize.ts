@@ -37,7 +37,7 @@ const KEYWORDS: Record<string, string[]> = {
   Shopping: [
     "amazon", "flipkart", "myntra", "ajio", "meesho", "nykaa", "decathlon", "ikea", "croma",
     "reliance digital", "reliance trends", "tata cliq", "lifestyle", "westside", "zara", "h&m", "uniqlo",
-    "target", "walmart", "best buy", "apple store", "mall",
+    "target", "walmart", "best buy", "apple store", "mall", "pantaloons", "shoppers stop", "max fashion",
   ],
   Entertainment: [
     "netflix", "spotify", "prime video", "hotstar", "jiocinema", "jio cinema", "sonyliv", "zee5",
