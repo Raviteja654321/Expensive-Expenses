@@ -2,7 +2,8 @@ import { useMemo, useState } from "react";
 import { useStore } from "../store";
 import { money, monthKey } from "../lib/format";
 import { inCategory, inMonth, spendOf } from "../lib/stats";
-import { catsOf, PAY_METHODS } from "../lib/cats";
+import { PAY_METHODS } from "../lib/cats";
+import { matchesSearch } from "../lib/search";
 import { reopenTxn } from "../lib/actions";
 import { MonthSwitch } from "../components/MonthSwitch";
 import { TxnList } from "../components/TxnList";
@@ -20,7 +21,7 @@ export function Activity({ onReview }: { onReview: () => void }) {
   const byId = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
 
   const items = useMemo(() => {
-    const query = q.trim().toLowerCase();
+    const query = q.trim();
     const catNames = new Map(categories.map((c) => [c.id, c.name.toLowerCase()]));
     return data.transactions
       .filter((t) => (filter === "ignored" ? t.status === "ignored" : t.status === "done"))
@@ -28,15 +29,7 @@ export function Activity({ onReview }: { onReview: () => void }) {
       .filter((t) => !cat || inCategory(t, cat, byId))
       .filter((t) => !pay || (pay === "card" ? !!t.card : t.paid_with === pay))
       .filter((t) => allTime || inMonth(t, month))
-      .filter(
-        (t) =>
-          !query ||
-          t.merchant.toLowerCase().includes(query) ||
-          (t.note ?? "").toLowerCase().includes(query) ||
-          (t.split_with ?? "").toLowerCase().includes(query) ||
-          (catsOf(t).length ? catsOf(t).map((id) => catNames.get(id) ?? "").join(" ") : "uncategorized").includes(query) ||
-          (t.paid_with ?? "").toLowerCase().includes(query),
-      )
+      .filter((t) => !query || matchesSearch(t, query, catNames))
       .sort((a, b) => b.received_at.localeCompare(a.received_at));
   }, [data.transactions, categories, q, filter, cat, pay, month, allTime, byId]);
   // Payment methods in use, plus Card / GPay / PhonePe always offered.
@@ -59,7 +52,7 @@ export function Activity({ onReview }: { onReview: () => void }) {
       )}
       <div className="search">
         <span aria-hidden>🔎</span>
-        <input className="input" type="search" placeholder="Search merchant, category, friend, note" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search expenses" />
+        <input className="input" type="search" placeholder="Search merchant, friend, amount (250, >500)" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search expenses" />
       </div>
       <div className="filter-row wrap">
         {!allTime && <MonthSwitch value={month} onChange={setMonth} />}
